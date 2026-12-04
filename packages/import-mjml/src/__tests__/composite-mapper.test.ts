@@ -7,6 +7,7 @@ import type { Cheerio, CheerioAPI } from "cheerio";
 import type { Element } from "domhandler";
 import { describe, expect, it } from "vitest";
 import type {
+  HtmlBlock,
   MenuBlock,
   SocialIconsBlock,
   TableBlock,
@@ -523,7 +524,7 @@ describe("mj-navbar", () => {
 });
 
 describe("mj-table", () => {
-  it("converts rows, cells and a header row", () => {
+  it("converts rows, cells and a header row as rich cells", () => {
     const { result } = convert(
       `<mj-table color="#222222" font-size="14px">
          <tr><th>Item</th><th>Qty</th></tr>
@@ -534,12 +535,13 @@ describe("mj-table", () => {
     const block = result.block as TableBlock;
 
     expect(block.type).toBe("table");
+    expect(block.cellFormat).toBe("html");
     expect(block.hasHeaderRow).toBe(true);
     expect(block.color).toBe("#222222");
     expect(block.fontSize).toBe(14);
     expect(block.rows.map((r) => r.cells.map((c) => c.content))).toEqual([
-      ["Item", "Qty"],
-      ["Mug", "2"],
+      ["<p>Item</p>", "<p>Qty</p>"],
+      ["<p>Mug</p>", "<p>2</p>"],
     ]);
     expect(result.entry).toEqual({
       sourceTag: "mj-table",
@@ -548,7 +550,123 @@ describe("mj-table", () => {
     });
   });
 
-  it("keeps only the outer table's own rows when a table is nested inside a cell", () => {
+  it("reads a colspan and keeps a bold mark", () => {
+    const { result } = convert(
+      `<mj-table>
+         <tr><td colspan="2"><b>Pro</b></td></tr>
+         <tr><td>A</td><td>B</td></tr>
+       </mj-table>`,
+      "mj-table",
+    );
+    const block = result.block as TableBlock;
+
+    expect(block.cellFormat).toBe("html");
+    expect(block.rows[0].cells).toHaveLength(1);
+    expect(block.rows[0].cells[0]).toEqual({
+      id: expect.any(String),
+      colspan: 2,
+      content: "<p><b>Pro</b></p>",
+    });
+    expect(result.entry.status).toBe("converted");
+  });
+
+  it("reads a rowspan", () => {
+    const { result } = convert(
+      `<mj-table>
+         <tr><td rowspan="3">Side</td><td>1</td></tr>
+         <tr><td>2</td></tr>
+         <tr><td>3</td></tr>
+       </mj-table>`,
+      "mj-table",
+    );
+    const block = result.block as TableBlock;
+
+    expect(block.rows[0].cells[0]).toEqual({
+      id: expect.any(String),
+      rowspan: 3,
+      content: "<p>Side</p>",
+    });
+    expect(block.rows[0].cells[1]).toEqual({
+      id: expect.any(String),
+      content: "<p>1</p>",
+    });
+    expect(block.rows.map((r) => r.cells.length)).toEqual([2, 1, 1]);
+  });
+
+  it("unwraps an unsupported element in a cell and reports the table approximated", () => {
+    const { result } = convert(
+      `<mj-table><tr><td><font color="red">x</font></td></tr></mj-table>`,
+      "mj-table",
+    );
+    const block = result.block as TableBlock;
+
+    expect(block.rows[0].cells[0].content).toBe("<p>x</p>");
+    expect(result.entry).toEqual({
+      sourceTag: "mj-table",
+      templaticalBlockType: "table",
+      status: "approximated",
+      note: "Unsupported markup in a table cell was unwrapped; its text is kept.",
+    });
+  });
+
+  it("falls back to an html block when a cell holds an image", () => {
+    const { result } = convert(
+      `<mj-table><tr><td><img src="https://cdn.test/a.png" alt="A"></td><td>x</td></tr></mj-table>`,
+      "mj-table",
+    );
+
+    expect(result.block?.type).toBe("html");
+    expect((result.block as HtmlBlock).content).toBe(
+      '<table cellpadding="0" cellspacing="0" width="100%" border="0" ' +
+        'style="color:#000000;font-family:Ubuntu, Helvetica, Arial, sans-serif;font-size:13px;line-height:22px;table-layout:auto;width:100%;border:none;">' +
+        '<tr><td><img src="https://cdn.test/a.png" alt="A"></td><td>x</td></tr></table>',
+    );
+    expect(result.entry).toEqual({
+      sourceTag: "mj-table",
+      templaticalBlockType: "html",
+      status: "html-fallback",
+      note: "A table cell holds an image or a nested table, which a table cell cannot hold; the original markup is preserved.",
+    });
+  });
+
+  it("puts the mj-table's own table attributes on the fallback table and its block attributes on the block", () => {
+    const { result } = convert(
+      `<mj-table cellpadding="4" cellspacing="2" width="300px" border="1px solid #cccccc" role="presentation"
+         color="#333333" font-family="Georgia, serif" font-size="15px" line-height="20px" table-layout="fixed"
+         padding="12px 8px" align="center" container-background-color="#f0f0f0" css-class="promo">
+         <tr><td><img src="https://cdn.test/a.png" alt="A"></td><td>x</td></tr>
+       </mj-table>`,
+      "mj-table",
+    );
+
+    const block = result.block as HtmlBlock;
+    expect(block.type).toBe("html");
+    expect(block.content).toBe(
+      '<table cellpadding="4" cellspacing="2" role="presentation" width="300" border="0" ' +
+        'style="color:#333333;font-family:Georgia, serif;font-size:15px;line-height:20px;table-layout:fixed;width:300px;border:1px solid #cccccc;border-collapse:separate;">' +
+        '\n         <tr><td><img src="https://cdn.test/a.png" alt="A"></td><td>x</td></tr>\n       </table>',
+    );
+    expect(block.styles).toEqual({
+      padding: { top: 12, right: 8, bottom: 12, left: 8 },
+      backgroundColor: "#f0f0f0",
+    });
+  });
+
+  it("takes the fallback table's font from the document's mj-table defaults", () => {
+    const { result } = convertWithHead(
+      '<mj-attributes><mj-table font-size="16px" color="#222222"/></mj-attributes>',
+      `<mj-table><tr><td><img src="https://cdn.test/a.png" alt="A"></td><td>x</td></tr></mj-table>`,
+      "mj-table",
+    );
+
+    expect((result.block as HtmlBlock).content).toBe(
+      '<table cellpadding="0" cellspacing="0" width="100%" border="0" ' +
+        'style="color:#222222;font-family:Ubuntu, Helvetica, Arial, sans-serif;font-size:16px;line-height:22px;table-layout:auto;width:100%;border:none;">' +
+        '<tr><td><img src="https://cdn.test/a.png" alt="A"></td><td>x</td></tr></table>',
+    );
+  });
+
+  it("falls back to an html block when a cell holds a nested table", () => {
     const { result } = convert(
       `<mj-table>
          <tr><td><table><tr><td>inner</td></tr></table></td></tr>
@@ -556,14 +674,9 @@ describe("mj-table", () => {
        </mj-table>`,
       "mj-table",
     );
-    const block = result.block as TableBlock;
 
-    expect(block.rows).toHaveLength(2);
-    expect(block.rows[0].cells).toHaveLength(1);
-    expect(block.rows[0].cells[0].content).toBe(
-      "<table><tr><td>inner</td></tr></table>",
-    );
-    expect(block.rows[1].cells.map((c) => c.content)).toEqual(["outer"]);
+    expect(result.block?.type).toBe("html");
+    expect(result.entry.status).toBe("html-fallback");
   });
 
   it("converts an ordinary flat two-row table with no nesting", () => {
@@ -578,8 +691,8 @@ describe("mj-table", () => {
 
     expect(block.hasHeaderRow).toBe(false);
     expect(block.rows.map((r) => r.cells.map((c) => c.content))).toEqual([
-      ["A1", "A2"],
-      ["B1", "B2"],
+      ["<p>A1</p>", "<p>A2</p>"],
+      ["<p>B1</p>", "<p>B2</p>"],
     ]);
   });
 

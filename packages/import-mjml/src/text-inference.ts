@@ -23,8 +23,15 @@ import {
   type Attrs,
   type AttributeCascade,
 } from "./attribute-resolver";
-import { baseFields, type ConvertContext, type Converted } from "./block-base";
+import {
+  baseFields,
+  convertHtmlFallback,
+  type ConvertContext,
+  type Converted,
+} from "./block-base";
 import { stripOutlookLineHeight } from "./outlook-line-height";
+import { ensureParagraphWrapped } from "./paragraph-wrap";
+import { LOSSY_CELL_NOTE, readTableCell, readTableStyles } from "./table-cells";
 
 /**
  * Re-parse an `mj-text`'s inner markup into its own document.
@@ -112,27 +119,47 @@ function convertTitle(
 function convertTable(
   html: string,
   attrs: Attrs,
-  cascade: AttributeCascade,
+  ctx: ConvertContext,
 ): Converted {
+  const cascade = ctx.cascade;
   const $inner = parseInner(html);
-  // Only the outer table's own rows: a nested table stays inside its cell's
+  const $table = $inner("body").children("table").first();
+  // Only the outer table's own rows: a nested table is part of its cell's
   // markup. cheerio's default parser puts every row in a thead / tbody /
   // tfoot, and children() keeps them in document order.
-  const $rows = $inner("body")
-    .children("table")
-    .first()
-    .children("thead, tbody, tfoot")
-    .children("tr");
+  const $rows = $table.children("thead, tbody, tfoot").children("tr");
 
+  // A table cell holds paragraphs only, so an image or a nested table in one
+  // keeps the whole table as markup rather than lose it, as `mj-table` does.
+  // The html block renders its content in an `mj-text`, so it holds the
+  // table itself.
+  if ($rows.children().find("img, table").length > 0) {
+    return {
+      block: convertHtmlFallback($table, { ...ctx, $: $inner }, attrs),
+      entry: {
+        sourceTag: "mj-text",
+        templaticalBlockType: "html",
+        status: "html-fallback",
+        note: "A table cell holds an image or a nested table, which a table cell cannot hold; the original markup is preserved.",
+      },
+    };
+  }
+
+  // A table the renderer wrote carries the `tpl-rich-text` marker, which
+  // tells readTableCell to keep the editor's final semicolons. Its gap class
+  // names a paragraph setting that a table has no field for, so it is not read.
+  const rendererMarkup = rendererRichText(attrs);
+  let lossy = false;
   const rows: TableRowData[] = $rows.toArray().map((rowEl) => ({
     id: generateId(),
     cells: $inner(rowEl)
       .children()
       .toArray()
-      .map((cellEl) => ({
-        id: generateId(),
-        content: stripOutlookLineHeight($inner(cellEl).html()!),
-      })),
+      .map((cellEl) => {
+        const read = readTableCell($inner, cellEl, { rendererMarkup });
+        lossy ||= read.lossy;
+        return read.cell;
+      }),
   }));
 
   const hasHeaderRow =
@@ -149,7 +176,9 @@ function convertTable(
 
   const block = createTableBlock({
     rows,
+    cellFormat: "html",
     hasHeaderRow,
+    ...readTableStyles($inner, $rows.toArray(), hasHeaderRow),
     textAlign: parseAlignment(attrs.align, "left"),
     ...(color ? { color } : {}),
     ...(fontSize > 0 ? { fontSize } : {}),
@@ -162,7 +191,8 @@ function convertTable(
     entry: {
       sourceTag: "mj-text",
       templaticalBlockType: "table",
-      status: "converted",
+      status: lossy ? "approximated" : "converted",
+      ...(lossy ? { note: LOSSY_CELL_NOTE } : {}),
     },
   };
 }
@@ -298,17 +328,6 @@ function convertMenu(
       status: "converted",
     },
   };
-}
-
-/**
- * The editor's rich-text blocks assume a block-level wrapper, so bare text gets
- * one. Mirrors `ensureParagraphWrapped` in `@templatical/import-html`.
- */
-function ensureParagraphWrapped(html: string): string {
-  const trimmed = html.trim();
-  if (trimmed === "") return "<p></p>";
-  if (/^<(p|h[1-6]|ul|ol|blockquote|div)\b/i.test(trimmed)) return trimmed;
-  return `<p>${trimmed}</p>`;
 }
 
 /**
@@ -500,7 +519,7 @@ export function convertTextElement(
   }
 
   if (root.count === 1 && root.tag === "table") {
-    return convertTable(html, attrs, ctx.cascade);
+    return convertTable(html, attrs, ctx);
   }
 
   if (root.count === 1 && root.tag === "div") {

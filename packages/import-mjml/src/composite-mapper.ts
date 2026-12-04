@@ -1,6 +1,7 @@
 import type { Cheerio } from "cheerio";
 import {
   canonicalFontStack,
+  createHtmlBlock,
   createMenuBlock,
   createSocialIconsBlock,
   createTableBlock,
@@ -28,6 +29,7 @@ import {
   type Attrs,
 } from "./attribute-resolver";
 import { baseFields, type ConvertContext, type Converted } from "./block-base";
+import { LOSSY_CELL_NOTE, readTableCell, readTableStyles } from "./table-cells";
 
 /**
  * Exhaustive over `BuiltInSocialPlatform` on purpose: adding a member to that union
@@ -335,6 +337,77 @@ export function convertNavbar(
   };
 }
 
+/** mjml-table's `defaultAttributes` for the attributes its `<table>` renders. */
+const MJ_TABLE_DEFAULTS = {
+  border: "none",
+  cellpadding: "0",
+  cellspacing: "0",
+  color: "#000000",
+  "font-family": "Ubuntu, Helvetica, Arial, sans-serif",
+  "font-size": "13px",
+  "line-height": "22px",
+  "table-layout": "auto",
+  width: "100%",
+} as const;
+
+/**
+ * An `mj-table` as the `<table>` mjml-table renders it, for the html block
+ * that keeps a table whose cells hold an image or a nested table.
+ *
+ * The html block's markup goes out inside an `mj-text`, whose content MJML
+ * leaves as written, so the `mj-table` element itself would reach the email
+ * uncompiled and a browser would drop its rows and cells. The `<table>` takes
+ * the rows as written and what mjml-table's `render()` puts on its table:
+ * `cellpadding`, `cellspacing`, `role` when set, the width (a percentage or
+ * `auto` as written, else the whole pixels), `border="0"`, and a style of
+ * `color`, `font-family`, `font-size`, `line-height`, `table-layout`, `width`
+ * and `border`, with `border-collapse: separate` when the cell spacing is
+ * above 0. MJML's defaults fill what the element and its cascade leave
+ * unset. The padding and container background of the `mj-table` are the
+ * html block's own fields (`baseFields`), and its `align` and `css-class`
+ * belong to the cell around the table, so none of them is put on it.
+ */
+function mjTableAsHtml(
+  $el: Cheerio<Element>,
+  attrs: Attrs,
+  ctx: ConvertContext,
+): string {
+  const read = (name: keyof typeof MJ_TABLE_DEFAULTS): string =>
+    attrs[name] ?? MJ_TABLE_DEFAULTS[name];
+
+  const width = read("width");
+  const pixels = parseInt(width, 10);
+  const htmlWidth =
+    width === "auto" || width.trim().endsWith("%") || Number.isNaN(pixels)
+      ? width
+      : String(pixels);
+  const cellspacing = read("cellspacing");
+  const spacing = parseFloat(cellspacing.replace(/[^\d.]/g, ""));
+
+  const style = [
+    ["color", read("color")],
+    ["font-family", read("font-family")],
+    ["font-size", read("font-size")],
+    ["line-height", read("line-height")],
+    ["table-layout", read("table-layout")],
+    ["width", width],
+    ["border", read("border")],
+    ...(spacing > 0 ? [["border-collapse", "separate"]] : []),
+  ]
+    .map(([property, value]) => `${property}:${value};`)
+    .join("");
+
+  const $table = ctx.$("<table></table>");
+  $table.attr("cellpadding", read("cellpadding"));
+  $table.attr("cellspacing", cellspacing);
+  if (attrs.role) $table.attr("role", attrs.role);
+  $table.attr("width", htmlWidth);
+  $table.attr("border", "0");
+  $table.attr("style", style);
+  $table.append($el.contents().clone());
+  return ctx.$.html($table);
+}
+
 export function convertNativeTable(
   $el: Cheerio<Element>,
   attrs: Attrs,
@@ -344,20 +417,40 @@ export function convertNativeTable(
   // .find("tr") is a descendant search, so a <table> nested inside a cell
   // would otherwise contribute its own rows here too, interleaved with
   // $el's own. Keep only rows with no "table" ancestor between themselves
-  // and $el — a nested table's rows stay untouched inside their cell's
-  // content, read verbatim by the .html() call below.
+  // and $el.
   const rowEls = $el
     .find("tr")
     .toArray()
     .filter((tr) => $(tr).parentsUntil($el, "table").length === 0);
   if (rowEls.length === 0) return null;
 
-  const rows: TableRowData[] = rowEls.map((rowEl) => ({
+  const cellEls = rowEls.map((rowEl) => $(rowEl).children().toArray());
+
+  // A table cell holds paragraphs only, so an image or a nested table in one
+  // keeps the whole table as markup rather than lose it.
+  if (cellEls.flat().some((cellEl) => $(cellEl).find("img, table").length)) {
+    return {
+      block: createHtmlBlock({
+        content: mjTableAsHtml($el, attrs, ctx),
+        ...baseFields(attrs),
+      }),
+      entry: {
+        sourceTag: "mj-table",
+        templaticalBlockType: "html",
+        status: "html-fallback",
+        note: "A table cell holds an image or a nested table, which a table cell cannot hold; the original markup is preserved.",
+      },
+    };
+  }
+
+  let lossy = false;
+  const rows: TableRowData[] = cellEls.map((cells) => ({
     id: generateId(),
-    cells: $(rowEl)
-      .children()
-      .toArray()
-      .map((cellEl) => ({ id: generateId(), content: $(cellEl).html() ?? "" })),
+    cells: cells.map((cellEl) => {
+      const read = readTableCell($, cellEl);
+      lossy ||= read.lossy;
+      return read.cell;
+    }),
   }));
 
   const hasHeaderRow = $(rowEls[0])
@@ -377,7 +470,9 @@ export function convertNativeTable(
 
   const block = createTableBlock({
     rows,
+    cellFormat: "html",
     hasHeaderRow,
+    ...readTableStyles($, rowEls, hasHeaderRow),
     textAlign: parseAlignment(attrs.align, "left"),
     ...(color ? { color } : {}),
     ...(fontSize > 0 ? { fontSize } : {}),
@@ -390,7 +485,8 @@ export function convertNativeTable(
     entry: {
       sourceTag: "mj-table",
       templaticalBlockType: "table",
-      status: "converted",
+      status: lossy ? "approximated" : "converted",
+      ...(lossy ? { note: LOSSY_CELL_NOTE } : {}),
     },
   };
 }

@@ -4,6 +4,7 @@ import type { Element } from "domhandler";
 import { describe, expect, it } from "vitest";
 import type {
   ContentDirection,
+  HtmlBlock,
   MenuBlock,
   ParagraphBlock,
   TableBlock,
@@ -115,20 +116,123 @@ describe("title inference", () => {
   });
 });
 
+const FALLBACK_NOTE =
+  "A table cell holds an image or a nested table, which a table cell cannot hold; the original markup is preserved.";
+
 describe("table inference", () => {
-  it("keeps nested table markup in its outer cell exactly once", () => {
+  it("keeps a table with a nested table in a cell as an html block", () => {
     const { result } = convert(
       "<table><tr><td>Outer<table><tr><td>Inner</td></tr></table></td></tr><tr><td>Last</td></tr></table>",
     );
+    expect(result.block?.type).toBe("html");
+    expect((result.block as HtmlBlock).content).toBe(
+      "<table><tbody><tr><td>Outer<table><tbody><tr><td>Inner</td></tr></tbody></table></td></tr><tr><td>Last</td></tr></tbody></table>",
+    );
+    expect(result.entry).toEqual({
+      sourceTag: "mj-text",
+      templaticalBlockType: "html",
+      status: "html-fallback",
+      note: FALLBACK_NOTE,
+    });
+  });
+
+  it("keeps a table with an image in a cell as an html block, image included", () => {
+    const { result } = convert(
+      '<table><tr><td>Logo <img src="https://cdn.test/l.png" alt="L"></td><td><font>x</font></td></tr></table>',
+      'padding="12px 4px"',
+    );
+    const block = result.block as HtmlBlock;
+    expect(block.type).toBe("html");
+    expect(block.content).toBe(
+      '<table><tbody><tr><td>Logo <img src="https://cdn.test/l.png" alt="L"></td><td><font>x</font></td></tr></tbody></table>',
+    );
+    expect(block.styles.padding).toEqual({
+      top: 12,
+      right: 4,
+      bottom: 12,
+      left: 4,
+    });
+    expect(result.entry).toEqual({
+      sourceTag: "mj-text",
+      templaticalBlockType: "html",
+      status: "html-fallback",
+      note: FALLBACK_NOTE,
+    });
+  });
+
+  it("converts a table with no image or nested table in a cell", () => {
+    const { result } = convert(
+      '<table><tr><td><font>x</font></td><td><a href="https://x.test">y</a></td></tr></table>',
+    );
+    expect(result.block?.type).toBe("table");
+    expect(result.entry).toEqual({
+      sourceTag: "mj-text",
+      templaticalBlockType: "table",
+      status: "approximated",
+      note: "Unsupported markup in a table cell was unwrapped; its text is kept.",
+    });
+  });
+
+  it("reads table-wide styles only when every cell agrees", () => {
+    const agreed = convert(
+      '<table><tr><th style="border: 3px solid #112233; padding: 5px; background-color: #abcdef">H</th><th style="border: 3px solid #112233; padding: 5px; background-color: #abcdef">I</th></tr><tr><td style="border: 3px solid #112233; padding: 5px">a</td><td style="border: 3px solid #112233; padding: 5px">b</td></tr></table>',
+    ).result.block as TableBlock;
+    expect(agreed).toMatchObject({
+      borderWidth: 3,
+      borderColor: "#112233",
+      cellPadding: 5,
+      headerBackgroundColor: "#abcdef",
+    });
+
+    const mixed = convert(
+      '<table><tr><th style="border: 3px solid #112233; padding: 5px; background-color: #abcdef">H</th><th style="border: 3px solid #112233; padding: 5px">I</th></tr><tr><td style="border: 1px solid #112233; padding: 6px">a</td><td style="border: 3px solid #445566; padding: 5px">b</td></tr></table>',
+    ).result.block as TableBlock;
+    expect(mixed).toMatchObject({
+      borderWidth: 1,
+      borderColor: "#e0e0e0",
+      cellPadding: 8,
+    });
+    expect(mixed.headerBackgroundColor).toBeUndefined();
+  });
+
+  it("reads spans and rich cells from a rendered table and strips the Outlook markup", () => {
+    const cellStyle =
+      "border: 1px solid #e0e0e0; padding: 8px; mso-line-height-alt:22.5px";
+    const { result, ctx } = convert(
+      `<table style="width: 100%; border-collapse: collapse;"><tr><th colspan="2" style="border: 1px solid #e0e0e0; padding: 8px; font-weight: bold; mso-line-height-alt:22.5px"><p style="text-align: center;mso-line-height-alt:22.5px">Head</p></th></tr><tr><td rowspan="2" style="${cellStyle}"><p style="mso-line-height-alt:27px"><span style="font-size: 18px">Big</span></p></td><td style="${cellStyle}">&nbsp;</td></tr><tr><td style="${cellStyle}"><p style="mso-line-height-alt:22.5px">b</p></td></tr></table>`,
+      'css-class="tpl-rich-text tpl-rich-text-8"',
+    );
     const block = result.block as TableBlock;
-    expect(block.type).toBe("table");
-    expect(
-      block.rows.map((row) => row.cells.map((cell) => cell.content)),
-    ).toEqual([
-      ["Outer<table><tbody><tr><td>Inner</td></tr></tbody></table>"],
-      ["Last"],
+
+    expect(block.cellFormat).toBe("html");
+    expect(block.hasHeaderRow).toBe(true);
+    expect(block.rows.map((row) => row.cells)).toEqual([
+      [
+        {
+          id: expect.any(String),
+          colspan: 2,
+          // A table the renderer wrote keeps the final semicolon the editor
+          // stores, as paragraph import does.
+          content: '<p style="text-align: center;">Head</p>',
+        },
+      ],
+      [
+        {
+          id: expect.any(String),
+          rowspan: 2,
+          content: '<p><span style="font-size: 18px">Big</span></p>',
+        },
+        { id: expect.any(String), content: "<p></p>" },
+      ],
+      [{ id: expect.any(String), content: "<p>b</p>" }],
     ]);
-    expect(block.rows.length).toBe(2);
+    expect("visibility" in block).toBe(false);
+    expect(result.entry).toEqual({
+      sourceTag: "mj-text",
+      templaticalBlockType: "table",
+      status: "converted",
+    });
+    expect(ctx.warnings).toEqual([]);
   });
 
   it("keeps head, body and foot rows in order and ignores a caption", () => {
@@ -138,7 +242,7 @@ describe("table inference", () => {
     const block = result.block as TableBlock;
     expect(
       block.rows.map((row) => row.cells.map((cell) => cell.content)),
-    ).toEqual([["H"], ["B"], ["F"]]);
+    ).toEqual([["<p>H</p>"], ["<p>B</p>"], ["<p>F</p>"]]);
   });
 
   it("reads a single table root as a table block", () => {
@@ -150,8 +254,15 @@ describe("table inference", () => {
     expect(block.type).toBe("table");
     expect(block.hasHeaderRow).toBe(true);
     expect(block.rows).toHaveLength(2);
-    expect(block.rows[0].cells.map((c) => c.content)).toEqual(["H1", "H2"]);
-    expect(block.rows[1].cells.map((c) => c.content)).toEqual(["a", "b"]);
+    expect(block.cellFormat).toBe("html");
+    expect(block.rows[0].cells.map((c) => c.content)).toEqual([
+      "<p>H1</p>",
+      "<p>H2</p>",
+    ]);
+    expect(block.rows[1].cells.map((c) => c.content)).toEqual([
+      "<p>a</p>",
+      "<p>b</p>",
+    ]);
     expect(result.entry.templaticalBlockType).toBe("table");
   });
 

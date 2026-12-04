@@ -11,6 +11,7 @@ import {
   createSpacerBlock,
   createTableBlock,
   createTitleBlock,
+  convertLegacyTableCells,
   generateId,
   uniformBorder,
 } from "@templatical/types";
@@ -19,6 +20,8 @@ import type {
   MenuBlock,
   ParagraphBlock,
   SectionBlock,
+  TableBlock,
+  TableCellData,
   TemplateContent,
   TemplateSettings,
 } from "@templatical/types";
@@ -378,6 +381,176 @@ function normalize(value: unknown): unknown {
   return value;
 }
 
+/** A block with every legacy plain-text table in it converted to rich cells. */
+function withLegacyTablesConverted(block: Block): Block {
+  if (block.type === "table") {
+    return { ...block, ...convertLegacyTableCells(block) };
+  }
+  if (block.type === "section") {
+    return {
+      ...block,
+      children: block.children.map((column) =>
+        column.map(withLegacyTablesConverted),
+      ),
+    };
+  }
+  return block;
+}
+
+function cell(
+  content: string,
+  spans: Pick<TableCellData, "colspan" | "rowspan"> = {},
+): TableCellData {
+  return { id: generateId(), content, ...spans };
+}
+
+function row(...cells: TableCellData[]) {
+  return { id: generateId(), cells };
+}
+
+/** Table-wide styles away from the factory defaults, so a dropped one shows. */
+const TABLE_STYLES = {
+  borderColor: "#336699",
+  borderWidth: 2,
+  cellPadding: 12,
+} as const;
+
+/** Rich-cell tables, each of which must come back from its own render unchanged. */
+const RICH_TABLE_FIXTURES: Array<[string, TableBlock]> = [
+  [
+    "a header row",
+    createTableBlock({
+      ...TABLE_STYLES,
+      cellFormat: "html",
+      hasHeaderRow: true,
+      headerBackgroundColor: "#eeeeee",
+      rows: [
+        row(cell("<p>Item</p>"), cell("<p>Qty</p>")),
+        row(cell("<p>Mug</p>"), cell("<p>2</p>")),
+      ],
+    }),
+  ],
+  [
+    "a colspan",
+    createTableBlock({
+      ...TABLE_STYLES,
+      cellFormat: "html",
+      rows: [
+        row(cell("<p>Wide</p>", { colspan: 2 })),
+        row(cell("<p>A</p>"), cell("<p>B</p>")),
+      ],
+    }),
+  ],
+  [
+    "a rowspan",
+    createTableBlock({
+      ...TABLE_STYLES,
+      cellFormat: "html",
+      rows: [
+        row(cell("<p>Side</p>", { rowspan: 2 }), cell("<p>1</p>")),
+        row(cell("<p>2</p>")),
+      ],
+    }),
+  ],
+  [
+    "an L-shaped mix of colspan and rowspan",
+    createTableBlock({
+      ...TABLE_STYLES,
+      cellFormat: "html",
+      rows: [
+        row(cell("<p>Big</p>", { colspan: 2, rowspan: 2 }), cell("<p>B</p>")),
+        row(cell("<p>C</p>")),
+        row(cell("<p>D</p>"), cell("<p>E</p>"), cell("<p>F</p>")),
+      ],
+    }),
+  ],
+  [
+    "per-cell font, size, color and alignment",
+    createTableBlock({
+      ...TABLE_STYLES,
+      cellFormat: "html",
+      rows: [
+        row(
+          cell(
+            '<p style="text-align: center;"><span style="font-family: Georgia; font-size: 18px; color: #ff0000;">Styled</span></p>',
+          ),
+          cell('<p style="text-align: right;">Right</p>'),
+        ),
+      ],
+    }),
+  ],
+  [
+    "a link",
+    createTableBlock({
+      ...TABLE_STYLES,
+      cellFormat: "html",
+      rows: [
+        row(
+          cell(
+            '<p><a target="_blank" rel="noopener noreferrer nofollow" href="https://example.com/pricing">Pricing</a></p>',
+          ),
+        ),
+      ],
+    }),
+  ],
+  [
+    "a raw merge tag",
+    createTableBlock({
+      ...TABLE_STYLES,
+      cellFormat: "html",
+      rows: [row(cell("<p>Hi {{first_name}}</p>"))],
+    }),
+  ],
+  [
+    "two paragraphs in one cell",
+    createTableBlock({
+      ...TABLE_STYLES,
+      cellFormat: "html",
+      rows: [row(cell("<p>One</p><p>Two</p>"))],
+    }),
+  ],
+  [
+    "a blank paragraph after text in one cell",
+    createTableBlock({
+      ...TABLE_STYLES,
+      cellFormat: "html",
+      rows: [row(cell("<p>a</p><p></p>"))],
+    }),
+  ],
+  [
+    "an empty cell",
+    createTableBlock({
+      ...TABLE_STYLES,
+      cellFormat: "html",
+      rows: [row(cell("<p>Full</p>"), cell("<p></p>"))],
+    }),
+  ],
+  [
+    "&, < and > in text",
+    createTableBlock({
+      ...TABLE_STYLES,
+      cellFormat: "html",
+      rows: [row(cell("<p>Fish &amp; chips &lt;3 &gt; 2</p>"))],
+    }),
+  ],
+];
+
+describe("round trip: rich-cell tables", () => {
+  it.each(RICH_TABLE_FIXTURES)("reproduces %s", async (_name, table) => {
+    const original: TemplateContent = {
+      blocks: [createSectionBlock({ columns: "1", children: [[table]] })],
+      settings: buildFixtureTemplate().settings,
+    };
+    const mjml = await renderToMjml(original);
+    const { content, report } = convertMjmlTemplate(mjml);
+    const section = content.blocks[0] as SectionBlock;
+
+    expect(normalize(section.children[0][0])).toEqual(normalize(table));
+    expect(report.summary.converted).toBe(report.summary.total);
+    expect(report.warnings).toEqual([]);
+  });
+});
+
 describe("round trip: renderToMjml -> convertMjmlTemplate", () => {
   it("imports a menu rendered without an Outlook value as a menu", async () => {
     const original: TemplateContent = {
@@ -484,8 +657,12 @@ describe("round trip: renderToMjml -> convertMjmlTemplate", () => {
 
     // The renderer gives the unknown font "Inter" the default fallback, and the
     // importer keeps that stack, since only a built-in's own stack collapses.
+    // The fixture's table is a legacy plain-text table: it renders as escaped
+    // text and comes back as an html-format table holding the same text, which
+    // is what `convertLegacyTableCells` makes of it.
     const expected = {
       ...original,
+      blocks: original.blocks.map(withLegacyTablesConverted),
       settings: {
         ...original.settings,
         fontFamily: "'Inter', Arial, sans-serif",
