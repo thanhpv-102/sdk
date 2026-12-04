@@ -32,6 +32,7 @@ export interface HistoryInterceptorEditor {
   setBlockHidden?: (blockId: string, hidden: boolean) => void;
   resetLocaleFields?: (blockId: string, paths?: string[]) => void;
   keepTranslations?: (blockId: string, paths: string[]) => void;
+  convertTableCellFormat?: (blockId: string) => void;
 }
 
 /**
@@ -57,6 +58,7 @@ export function useHistoryInterceptor(
     "setBlockHidden",
     "resetLocaleFields",
     "keepTranslations",
+    "convertTableCellFormat",
   ] as const) {
     const original = editor[key];
     if (!original) continue;

@@ -4,6 +4,7 @@ import {
   createDefaultTemplateContent,
   createParagraphBlock,
   createSectionBlock,
+  createTableBlock,
   safeClone,
   type Block,
   type TemplateContent,
@@ -116,7 +117,42 @@ describe("useHistoryInterceptor", () => {
     expect(originalUpdateSettings).toHaveBeenCalledWith(updates);
   });
 
+  it("records one snapshot before convertTableCellFormat()", () => {
+    const editor = createMockEditor();
+    const history = createMockHistory();
+    const callOrder: string[] = [];
+    const original = vi.fn(() => {
+      callOrder.push("convert");
+    });
+    Object.assign(editor, { convertTableCellFormat: original });
+    vi.mocked(history.record).mockImplementation(() => {
+      callOrder.push("record");
+    });
+    useHistoryInterceptor(editor, history);
+
+    editor.convertTableCellFormat("table-1");
+
+    expect(original).toHaveBeenCalledWith("table-1");
+    expect(callOrder).toEqual(["record", "convert"]);
+  });
+
   describe("does not pollute history when the underlying op is a no-op", () => {
+    it("skips recording when convertTableCellFormat targets a table that is already html", () => {
+      const content = createDefaultTemplateContent();
+      content.blocks = [createTableBlock({ id: "tbl" })];
+      const editor = useEditor({ content });
+      const history = useHistory({
+        content: editor.content,
+        setContent: editor.setContent,
+      });
+      const recordSpy = vi.spyOn(history, "record");
+      useHistoryInterceptor(editor, history);
+
+      editor.convertTableCellFormat("tbl");
+
+      expect(recordSpy).not.toHaveBeenCalled();
+      expect(history.canUndo.value).toBe(false);
+    });
     it("skips recording when updateBlock targets a locked block", () => {
       const content = createDefaultTemplateContent();
       content.blocks = [createParagraphBlock({ content: "<p>locked</p>" })];

@@ -19,6 +19,7 @@ import {
   type Block,
   type CustomBlock,
   type CustomBlockDefinition,
+  type TableBlock,
   type Template,
 } from "@templatical/types";
 import { useBlockActions } from "../src/block-actions";
@@ -55,6 +56,56 @@ function german() {
   result.editor.setActiveLocale("de");
   result.history.clear();
   return result;
+}
+
+/** A legacy plain-text table with a German layer, in the default language. */
+function legacyTableEditor(locks = new Map<string, unknown>()) {
+  const content = createDefaultTemplateContent();
+  content.settings.locale = "en";
+  content.settings.locales = ["de"];
+  content.blocks = [
+    createTableBlock({
+      id: "tbl",
+      rows: [
+        {
+          id: "r1",
+          cells: [
+            { id: "c1", content: "Hello" },
+            { id: "c2", content: "Tom & Jerry\nfriends" },
+          ],
+        },
+        { id: "r2", cells: [{ id: "c3", content: "{{ first_name }}" }] },
+      ],
+      l10n: {
+        de: {
+          text: {
+            "rows.r1.cells.c1.content": {
+              value: "Hallo",
+              sourceHash: sourceHash("Hello"),
+            },
+            "rows.r1.cells.c2.content": {
+              value: "Tom & Jerry\nFreunde",
+              sourceHash: sourceHash("Old"),
+            },
+          },
+          set: { "styles.padding.top": 4 },
+          hidden: true,
+        },
+      },
+    }),
+    createTitleBlock({ id: "t1", content: "<p>Hello</p>" }),
+  ];
+  const editor = useEditor({
+    content,
+    lockedBlocks: ref(locks),
+    lockSessionId: "me",
+  });
+  const history = useHistory({
+    content: editor.content,
+    setContent: editor.setContent,
+  });
+  useHistoryInterceptor(editor, history);
+  return { editor, history };
 }
 
 describe("editor language routing", () => {
@@ -550,6 +601,105 @@ describe("editor language routing", () => {
     expect(editor.content.value).toEqual(before);
     expect(history.canUndo.value).toBe(false);
     history.destroy();
+  });
+
+  it("convertTableCellFormat is exactly one snapshot undo step in the default language", () => {
+    const { editor, history } = legacyTableEditor();
+    const before = safeClone(editor.content.value);
+    editor.convertTableCellFormat("tbl");
+    expect(editor.content.value).not.toEqual(before);
+    history.undo();
+    expect(editor.content.value).toEqual(before);
+    expect(history.canUndo.value).toBe(false);
+    history.destroy();
+  });
+
+  describe("convertTableCellFormat", () => {
+    it("converts the rows, cellFormat and every translation in the default language", () => {
+      const { editor, history } = legacyTableEditor();
+      editor.convertTableCellFormat("tbl");
+      const table = editor.content.value.blocks[0] as TableBlock;
+      expect(table.cellFormat).toBe("html");
+      expect(table.rows).toEqual([
+        {
+          id: "r1",
+          cells: [
+            { id: "c1", content: "<p>Hello</p>" },
+            { id: "c2", content: "<p>Tom &amp; Jerry<br>friends</p>" },
+          ],
+        },
+        {
+          id: "r2",
+          cells: [{ id: "c3", content: "<p>{{ first_name }}</p>" }],
+        },
+      ]);
+      expect(table.l10n).toEqual({
+        de: {
+          text: {
+            "rows.r1.cells.c1.content": {
+              value: "<p>Hallo</p>",
+              sourceHash: sourceHash("<p>Hello</p>"),
+            },
+            "rows.r1.cells.c2.content": {
+              value: "<p>Tom &amp; Jerry<br>Freunde</p>",
+              sourceHash: sourceHash("Old"),
+            },
+          },
+          set: { "styles.padding.top": 4 },
+          hidden: true,
+        },
+      });
+      expect(editor.state.isDirty).toBe(true);
+      history.destroy();
+    });
+
+    it("leaves the content unchanged in a translated language", () => {
+      const { editor, history } = legacyTableEditor();
+      editor.setActiveLocale("de");
+      const before = safeClone(editor.content.value);
+      editor.convertTableCellFormat("tbl");
+      expect(editor.content.value).toEqual(before);
+      expect(editor.state.isDirty).toBe(false);
+      expect(history.canUndo.value).toBe(false);
+      history.destroy();
+    });
+
+    it("leaves an already-html table unchanged", () => {
+      const { editor, history } = legacyTableEditor();
+      editor.convertTableCellFormat("tbl");
+      history.clear();
+      const before = safeClone(editor.content.value);
+      editor.convertTableCellFormat("tbl");
+      expect(editor.content.value).toEqual(before);
+      expect(history.canUndo.value).toBe(false);
+      history.destroy();
+    });
+
+    it("leaves a table locked by a peer unchanged", () => {
+      const { editor, history } = legacyTableEditor(
+        new Map([
+          [
+            "tbl",
+            { blockId: "tbl", locale: "de", holder: { sessionId: "peer" } },
+          ],
+        ]),
+      );
+      const before = safeClone(editor.content.value);
+      editor.convertTableCellFormat("tbl");
+      expect(editor.content.value).toEqual(before);
+      expect(editor.state.isDirty).toBe(false);
+      expect(history.canUndo.value).toBe(false);
+      history.destroy();
+    });
+
+    it("leaves a block that is not a table unchanged", () => {
+      const { editor, history } = legacyTableEditor();
+      const before = safeClone(editor.content.value);
+      editor.convertTableCellFormat("t1");
+      expect(editor.content.value).toEqual(before);
+      expect(history.canUndo.value).toBe(false);
+      history.destroy();
+    });
   });
 
   it("removes every nested and settings layer, falling back to default", () => {

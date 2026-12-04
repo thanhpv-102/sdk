@@ -4,6 +4,7 @@ import type {
   BlockLocaleLayer,
   CustomBlockDefinition,
   SetDefaultLocaleOperation,
+  TableBlock,
   Template,
   TemplateContent,
   TemplateDefaults,
@@ -17,6 +18,7 @@ import type {
 import {
   applyOperationsInPlace,
   blockIdsOf,
+  convertLegacyTableCells,
   defaultLocaleOf,
   deepEqual,
   isLocaleTag,
@@ -127,6 +129,12 @@ export interface UseEditorReturn {
   setBlockHidden: (blockId: string, hidden: boolean) => void;
   resetLocaleFields: (blockId: string, paths?: string[]) => void;
   keepTranslations: (blockId: string, paths: string[]) => void;
+  /**
+   * Converts a legacy plain-text table to rich-text cells, with every locale
+   * override, in one mutation. Runs only in the default language, on an
+   * unlocked table that is not already in the html format.
+   */
+  convertTableCellFormat: (blockId: string) => void;
   setCustomBlockDefinitions: (defs: readonly CustomBlockDefinition[]) => void;
   /** Captures registered custom text paths for deterministic default-language replay. Pure. */
   createSetDefaultLocaleOperation: (
@@ -400,6 +408,25 @@ export function useEditor(options: UseEditorOptions): UseEditorReturn {
 
   function keepTranslations(blockId: string, paths: string[]): void {
     editLayer("keepTranslations", [blockId, paths]);
+  }
+
+  /** The legacy table `convertTableCellFormat` would convert, or null for a no-op. */
+  function legacyTableToConvert(blockId: string): TableBlock | null {
+    if (activeLocale.value !== null || !canEditLocale()) return null;
+    if (isBlockLocked(blockId, true)) return null;
+    const block = findBlockById(state.content.blocks, blockId);
+    if (block?.type !== "table" || block.cellFormat === "html") return null;
+    return block;
+  }
+
+  function convertTableCellFormat(blockId: string): void {
+    const block = legacyTableToConvert(blockId);
+    if (!block) return;
+    const converted = convertLegacyTableCells(safeClone(block));
+    block.rows = converted.rows;
+    block.cellFormat = converted.cellFormat;
+    if (converted.l10n) block.l10n = converted.l10n;
+    touch();
   }
 
   const loadVersion = ref(0);
@@ -988,6 +1015,7 @@ export function useEditor(options: UseEditorOptions): UseEditorReturn {
     setBlockHidden,
     resetLocaleFields,
     keepTranslations,
+    convertTableCellFormat,
     setCustomBlockDefinitions,
     createSetDefaultLocaleOperation,
     isBlockLocked,
@@ -1026,6 +1054,8 @@ export function useEditor(options: UseEditorOptions): UseEditorReturn {
       method === "keepTranslations"
     )
       return prepareLayerEdit(method, args) !== null;
+    if (method === "convertTableCellFormat")
+      return legacyTableToConvert(args[0] as string) !== null;
     return true;
   });
   return editor;

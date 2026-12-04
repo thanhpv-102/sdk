@@ -5,6 +5,7 @@ import {
   CollaborationConflict,
   safeClone,
   createMenuBlock,
+  createTableBlock,
   sourceHash,
 } from "@templatical/types";
 import { useEditor } from "../src/editor";
@@ -79,6 +80,85 @@ describe("collaboration locale locks", () => {
     await settle();
     expect(a.editor.content.value).toEqual(before);
     expect(server.content).toEqual(before);
+    expect(a.errors).toEqual([]);
+    expect(a.notices).toEqual([]);
+  });
+
+  it("syncs a legacy table conversion and undoes it as one step", async () => {
+    const content = safeClone(BASE);
+    content.settings.locale = "en";
+    content.settings.locales = ["de", "fr"];
+    content.blocks = [
+      createTableBlock({
+        id: "tbl",
+        rows: [{ id: "r1", cells: [{ id: "c1", content: "A & B" }] }],
+        l10n: {
+          de: {
+            text: {
+              "rows.r1.cells.c1.content": {
+                value: "A & B de",
+                sourceHash: sourceHash("A & B"),
+              },
+            },
+          },
+        },
+      }),
+    ];
+    server = new FakeCollaborationServer(content);
+    const a = await open("Ada");
+    const b = await open("Grace");
+    const before = safeClone(a.editor.content.value);
+    a.editor.convertTableCellFormat("tbl");
+    await settle();
+    const after = safeClone(a.editor.content.value);
+    expect(after.blocks[0]).toMatchObject({
+      cellFormat: "html",
+      rows: [{ id: "r1", cells: [{ id: "c1", content: "<p>A &amp; B</p>" }] }],
+      l10n: {
+        de: {
+          text: {
+            "rows.r1.cells.c1.content": {
+              value: "<p>A &amp; B de</p>",
+              sourceHash: sourceHash("<p>A &amp; B</p>"),
+            },
+          },
+        },
+      },
+    });
+    expect(server.submitted.at(-1)?.ops).toEqual([
+      {
+        op: "updateBlock",
+        blockId: "tbl",
+        set: {
+          rows: [
+            { id: "r1", cells: [{ id: "c1", content: "<p>A &amp; B</p>" }] },
+          ],
+          cellFormat: "html",
+        },
+      },
+      {
+        op: "updateBlockLocale",
+        blockId: "tbl",
+        locale: "de",
+        text: {
+          "rows.r1.cells.c1.content": {
+            value: "<p>A &amp; B de</p>",
+            sourceHash: sourceHash("<p>A &amp; B</p>"),
+          },
+        },
+      },
+    ]);
+    expect(server.content).toEqual(after);
+    server.deliver(b.collaboration.sessionId);
+    await settle();
+    expect(b.editor.content.value).toEqual(after);
+    a.collaboration.undo();
+    await settle();
+    expect(a.editor.content.value).toEqual(before);
+    expect(server.content).toEqual(before);
+    server.deliver(b.collaboration.sessionId);
+    await settle();
+    expect(b.editor.content.value).toEqual(before);
     expect(a.errors).toEqual([]);
     expect(a.notices).toEqual([]);
   });
