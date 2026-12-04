@@ -171,16 +171,21 @@ underline: bool, color?: hex }`.
 **Optional** — `l10n` (object), `headerBackgroundColor` (string), `fontFamily` (string), `color` (string), `cellFormat` ("html").
 <!-- END GENERATED FIELDS: table -->
 
-- `rows` — each is `{ id, cells: [{ id, content }] }`. Cell `content` is
-  **plain text — no inline HTML** (unlike `title`/`paragraph`). Inline tags render
-  literally: a cell of `"<b>Weight</b>"` shows the characters `<b>Weight</b>`, not
-  a bold "Weight". A cell has only `id` and `content` — there is **no per-cell or
-  per-column style field**.
-- `hasHeaderRow` and `headerBackgroundColor` are the **only** table emphasis.
-  `hasHeaderRow: true` bolds (and, with `headerBackgroundColor`, shades) the
-  **top row only**. A label/value table with a bold left column is therefore
-  **not** achievable in a `table` block — for that, use a 2-column `section` of
-  `paragraph` blocks (whose `content` _is_ HTML) instead.
+- Set `cellFormat: "html"` on every table you write. Each cell's `content` is
+  then rich-text HTML, like `paragraph.content`: wrap text in `<p>` and use
+  `<b>`, `<i>`, `<a href>`, `<br>`, `<ul>`, `<ol>` and inline color or size
+  spans. A bold left column is a `<p><b>Weight</b></p>` cell in each row.
+- `rows` — each is `{ id, cells: [{ id, content, colspan?, rowspan? }] }`.
+  `colspan` and `rowspan` are integers of at least 1; omit them for 1. Rows
+  follow HTML semantics: a slot covered by a `rowspan` from above is not listed
+  in the lower row, so a row with a spanned cell above has fewer cells.
+- Without `cellFormat`, the table is legacy plain text: tags render literally
+  (a cell of `"<b>Weight</b>"` shows the characters). `createTableBlock()` sets
+  `cellFormat: "html"` only when it builds the default rows itself; when you
+  pass `rows`, set it yourself.
+- There is no per-cell style field. Per-cell emphasis, color and alignment go
+  in the cell's HTML. `hasHeaderRow: true` bolds row 0 and, with
+  `headerBackgroundColor`, shades it.
 
 ## Media & actions
 

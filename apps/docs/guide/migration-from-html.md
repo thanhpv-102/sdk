@@ -104,7 +104,7 @@ HTML elements map to Templatical equivalents:
 | Empty `<td>` with explicit height | `spacer` | Converted |
 | `<td>` whose entire content is one styled text `<a>` | `button` | Converted (cell-as-button pattern; approximated when its `line-height` can't be read) |
 | `<table>` (layout, multi-row/column) | `section` (one per `<tr>`) | Converted |
-| `<table>` (data table — text-only cells) | `html` | HTML fallback |
+| `<table>` (data table; see [Data tables](#data-tables)) | `table` with `cellFormat: "html"` | Converted (approximated with a note when cell markup is unwrapped, a caption with text is dropped, a style the block holds once for the whole table differs between cells, a body row or body cell has a background color, the table has a background image, a `<th>` sits outside the header row, or a cell sets `font-weight`; see [Data tables](#data-tables)) |
 | Unknown / custom elements | `html` | HTML fallback |
 
 Anything that can't be mapped is preserved verbatim inside an HTML block, so no visible content is lost.
@@ -114,6 +114,35 @@ A cell mixing copy with a link becomes one `paragraph` holding both, with the `<
 A `<div>`, `<center>` or `<main>` that wraps a table produces no block of its own: the importer descends into it, at any nesting depth, and maps the tables it finds. A wrapper holding only text keeps its `paragraph` mapping, and a wrapper whose whole content is one heading is unwrapped so the heading is what gets mapped.
 
 A text-only wrapper's `text-align` applies to each `<p>` inside it that states no `text-align` of its own. A `<p>` that states one keeps it.
+
+### Data tables {#data-tables}
+
+The importer judges each `<table>` on its own, from the outside in. A table becomes a `table` block with `cellFormat: "html"` when all of these hold:
+
+- Every cell holds inline content only: text, `<b>`, `<strong>`, `<i>`, `<em>`, `<u>`, `<s>`, `<small>`, `<sub>`, `<sup>`, `<br>`, `<a>`, `<span>`, `<font>`, `<p>`, `<ul>`, `<ol>`, `<li>`, and `<div>` elements that hold only those.
+- No cell holds an `<img>` or a nested `<table>`, and no link in the table is styled as a button.
+- The table has at least 2 cells.
+- The table has a data-table marker: a `<th>`, `<thead>` or `<caption>`, a `scope` attribute, or a `colspan` or `rowspan` above 1. A table without a marker qualifies when it has no `role="presentation"` or `role="none"`, no cell states a percentage width (a `width` attribute or CSS `width` ending in `%`), it is at least 2 rows by 2 columns, every row fills the grid, and no row consists only of blank or spacer cells.
+
+A presentation role and percentage cell widths are how email layouts build responsive columns, so an unmarked table with either takes the section and column path. A marked table stays a data table whatever its role or cell widths. Some authors set `role="presentation"` on an `mj-table` or on a data table, and such a table still becomes a `table` block when it has `<th>` cells. Every other table, including a text-only table of a single row (1×N) or a single column (N×1) without a marker, takes the [section and column path](#column-layout-conversion). A footer link row and an address split into lines are typical examples.
+
+The table block keeps:
+
+- each cell's HTML, reduced to what a paragraph can hold. Unsupported wrappers are unwrapped and their text is kept, which makes the entry `approximated`.
+- each cell's `colspan` and `rowspan` above 1, cut to the grid the cells fill.
+- `hasHeaderRow: true` when row 0 sits in `<thead>` or every cell in it is a `<th>`.
+- `borderWidth`, `borderColor`, `cellPadding`, `headerBackgroundColor`, `fontSize`, `fontFamily`, `color` and `textAlign`, each read only when every cell gives the same value. A value that differs between cells is not kept, and the note names it.
+- the table's own background color, as the block's `styles.backgroundColor`.
+
+These are dropped, each with a note:
+
+- a caption. The note is added only when the caption has text.
+- background colors on body rows and body cells.
+- background images on the table, its rows or its cells.
+- the bold styling of a `<th>` outside the header row.
+- per-cell font weights.
+
+A data table inside wrapper cells or tables keeps what they paint around it. When the wrapper sets a background color or background image, adds padding, or forms a full-width band, the `table` block sits in a one-column section that carries these, and the section gets its own report entry. Inside a column, the wrapper's padding insets the `table` block, and its background color becomes the block's `styles.backgroundColor` when the table sets none of its own. A wrapper color that the table's own color hides and a wrapper background image are dropped there, with a note.
 
 ### Image width {#image-width}
 

@@ -216,11 +216,12 @@ interface MenuItemData {
 
 ## Table
 
-Eine Datentabelle mit optionaler Formatierung der Kopfzeile.
+Eine Datentabelle mit optionaler Formatierung der Kopfzeile. Jede Zelle enthält Rich Text wie ein Absatz, wenn `cellFormat` `"html"` ist, und eine Zelle kann sich über mehrere Spalten oder Zeilen erstrecken.
 
 | Eigenschaft | Typ | Beschreibung |
 |----------|------|-------------|
-| `rows` | `TableRowData[]` | Tabellenzeilen |
+| `rows` | `TableRowData[]` | Tabellenzeilen, jeweils `{ id, cells: TableCellData[] }` |
+| `cellFormat` | `'html'` (optional) | `'html'`: Der `content` jeder Zelle ist Rich-Text-HTML. Weglassen für eine ältere Nur-Text-Tabelle (siehe [Nur-Text-Tabellen](#plain-text-tables)) |
 | `hasHeaderRow` | `boolean` | Erste Zeile als Kopfzeile formatieren |
 | `headerBackgroundColor` | `string` (optional) | Hintergrund der Kopfzeile |
 | `borderColor` | `string` | Rahmenfarbe |
@@ -228,8 +229,52 @@ Eine Datentabelle mit optionaler Formatierung der Kopfzeile.
 | `cellPadding` | `number` | Zellenabstand in px |
 | `fontSize` | `number` | Schriftgröße in px |
 | `fontFamily` | `string` | Überschreibung der Schriftfamilie |
-| `color` | `string` | Textfarbe |
+| `color` | `string` (optional) | Textfarbe. Weglassen, um `settings.textColor` zu übernehmen |
 | `textAlign` | `'left' \| 'center' \| 'right'` | Textausrichtung der Zelle |
+
+`fontSize`, `fontFamily`, `color` und `textAlign` sind Vorgaben für die ganze Tabelle. Inline-Styles im HTML einer Zelle überschreiben sie, so wie die Inline-Styles eines Absatzes.
+
+Jedes `TableCellData` hat:
+
+| Eigenschaft | Typ | Beschreibung |
+|----------|------|-------------|
+| `id` | `string` | ID der Zelle |
+| `content` | `string` | Rich-Text-HTML wie in einem [Paragraph](#paragraph), wenn `cellFormat` `'html'` ist. Sonst reiner Text |
+| `colspan` | `number` (optional) | Anzahl der Spalten, über die sich die Zelle erstreckt, eine ganze Zahl ab 1. Weglassen für 1 |
+| `rowspan` | `number` (optional) | Anzahl der Zeilen, über die sich die Zelle erstreckt, eine ganze Zahl ab 1. Weglassen für 1 |
+
+Zeilen folgen der Semantik von HTML-Tabellen: Ein Platz, den ein `rowspan` aus einer höheren Zeile belegt, steht nicht in der unteren Zeile. Der Renderer schreibt `colspan` und `rowspan` nur, wenn sie größer als 1 sind, und kürzt eine Spanne, die über die Tabelle hinausreicht, auf die Tabelle.
+
+```ts
+import { createTableBlock } from '@templatical/types';
+
+const specs = createTableBlock({
+  cellFormat: 'html',
+  rows: [
+    {
+      id: 'specs-head',
+      cells: [{ id: 'specs-title', content: '<p>Technische Daten</p>', colspan: 2 }],
+    },
+    {
+      id: 'specs-weight',
+      cells: [
+        { id: 'weight-label', content: '<p><strong>Gewicht</strong></p>' },
+        { id: 'weight-value', content: '<p>1,2 kg</p>' },
+      ],
+    },
+  ],
+});
+```
+
+`createTableBlock()` setzt `cellFormat: 'html'` nur, wenn es die Standardzeilen (3×3) selbst anlegt. Wenn Sie `rows` übergeben, setzen Sie `cellFormat` selbst; ohne das Feld werden die Zellen als reiner Text gelesen. Eine im Editor eingefügte Tabelle erhält `cellFormat: 'html'`, außer wenn `blockDefaults.table` des Hosts `rows` ohne `cellFormat: 'html'` setzt. Diese Zeilen gelten als vom Aufrufer übergebene Zeilen, sodass die eingefügte Tabelle eine Nur-Text-Tabelle bleibt, bis ihre erste Bearbeitung in der Standardsprache sie konvertiert (siehe [Nur-Text-Tabellen](#plain-text-tables)).
+
+### Nur-Text-Tabellen {#plain-text-tables}
+
+Eine Tabelle ohne `cellFormat` ist eine ältere Nur-Text-Tabelle. Der Renderer löst Merge-Tags in jeder Zelle auf und maskiert den Rest, sodass eine Zelle mit `<b>Weight</b>` genau diese Zeichen zeigt.
+
+- Der Editor zeigt eine Nur-Text-Tabelle unverändert an, und das Auswählen ändert nichts.
+- Wenn zum ersten Mal eine Zelle oder die Tabellenstruktur in der Standardsprache bearbeitet wird, konvertiert der Editor die Tabelle in einem Schritt: Der Text jeder Zelle wird maskiert und in `<p>` gesetzt, ein Zeilenumbruch wird zu `<br>`, alle Übersetzungen dieser Zellen werden ebenfalls konvertiert, und `cellFormat` wird `'html'`. Eine Übersetzung, die aktuell war, bleibt aktuell. Rückgängig macht die Konvertierung rückgängig.
+- In einer übersetzten Sprache lassen sich die Zellen einer Nur-Text-Tabelle auswählen, aber nicht bearbeiten. Ein Tooltip bittet Sie, die Tabelle einmal in der Standardsprache zu bearbeiten.
 
 ## Video
 

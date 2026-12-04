@@ -37,8 +37,11 @@ export const lowText: Rule = {
       if (isTitle(block) || isParagraph(block) || isHtml(block))
         parts.push(extractText(block.content));
       if (isTable(block)) {
+        // Legacy cells are plain text that renders as written.
+        const read =
+          block.cellFormat === "html" ? extractText : (text: string) => text;
         for (const row of block.rows)
-          for (const cell of row.cells) parts.push(extractText(cell.content));
+          for (const cell of row.cells) parts.push(read(cell.content));
       }
       if (isButton(block)) parts.push(block.text);
       if (isMenu(block)) for (const item of block.items) parts.push(item.text);

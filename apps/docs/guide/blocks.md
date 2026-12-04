@@ -216,11 +216,12 @@ interface MenuItemData {
 
 ## Table
 
-A data table with optional header row styling.
+A data table with optional header row styling. Each cell holds paragraph-style rich text when `cellFormat` is `"html"`, and a cell can span several columns or rows.
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `rows` | `TableRowData[]` | Table rows |
+| `rows` | `TableRowData[]` | Table rows, each `{ id, cells: TableCellData[] }` |
+| `cellFormat` | `'html'` (optional) | `'html'`: every cell's `content` is rich-text HTML. Omit for a legacy plain-text table (see [Plain-text tables](#plain-text-tables)) |
 | `hasHeaderRow` | `boolean` | Style first row as header |
 | `headerBackgroundColor` | `string` (optional) | Header row background |
 | `borderColor` | `string` | Border color |
@@ -228,8 +229,52 @@ A data table with optional header row styling.
 | `cellPadding` | `number` | Cell padding in px |
 | `fontSize` | `number` | Font size in px |
 | `fontFamily` | `string` | Font family override |
-| `color` | `string` | Text color |
+| `color` | `string` (optional) | Text color. Omit to inherit `settings.textColor` |
 | `textAlign` | `'left' \| 'center' \| 'right'` | Cell text alignment |
+
+`fontSize`, `fontFamily`, `color` and `textAlign` are table defaults. Inline styles in a cell's HTML override them, as a paragraph's inline styles do.
+
+Each `TableCellData` has:
+
+| Property | Type | Description |
+|----------|------|-------------|
+| `id` | `string` | Cell id |
+| `content` | `string` | Rich-text HTML, as in a [Paragraph](#paragraph), when `cellFormat` is `'html'`. Plain text otherwise |
+| `colspan` | `number` (optional) | Columns the cell spans, an integer of at least 1. Omit for 1 |
+| `rowspan` | `number` (optional) | Rows the cell spans, an integer of at least 1. Omit for 1 |
+
+Rows follow HTML table semantics: a slot covered by a `rowspan` from a row above is not listed in the lower row. The renderer writes `colspan` and `rowspan` only when they are greater than 1, and cuts a span that runs past the table to fit it.
+
+```ts
+import { createTableBlock } from '@templatical/types';
+
+const specs = createTableBlock({
+  cellFormat: 'html',
+  rows: [
+    {
+      id: 'specs-head',
+      cells: [{ id: 'specs-title', content: '<p>Specifications</p>', colspan: 2 }],
+    },
+    {
+      id: 'specs-weight',
+      cells: [
+        { id: 'weight-label', content: '<p><strong>Weight</strong></p>' },
+        { id: 'weight-value', content: '<p>1.2 kg</p>' },
+      ],
+    },
+  ],
+});
+```
+
+`createTableBlock()` sets `cellFormat: 'html'` only when it builds the default 3×3 rows itself. When you pass `rows`, set `cellFormat` yourself; without it, the cells are read as plain text. A table inserted in the editor gets `cellFormat: 'html'`, except when the host's `blockDefaults.table` sets `rows` without `cellFormat: 'html'`. Those rows count as rows passed by the caller, so the inserted table stays a plain-text table until its first edit in the default language converts it (see [Plain-text tables](#plain-text-tables)).
+
+### Plain-text tables {#plain-text-tables}
+
+A table without `cellFormat` is a legacy plain-text table. The renderer resolves merge tags in each cell and escapes the rest, so a cell of `<b>Weight</b>` shows those characters.
+
+- The editor shows a plain-text table as it is, and selecting it changes nothing.
+- The first time a cell or the table structure is edited in the default language, the editor converts the table in one step: each cell's text is escaped and wrapped in `<p>`, a newline becomes `<br>`, every translation of those cells is converted too, and `cellFormat` becomes `'html'`. A translation that was up to date stays up to date. Undo reverts the conversion.
+- In a translated language, the cells of a plain-text table can be selected but not edited. A tooltip asks you to edit the table once in the default language.
 
 ## Video
 

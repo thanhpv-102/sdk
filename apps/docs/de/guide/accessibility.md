@@ -41,6 +41,25 @@ Ein Block bewegt sich innerhalb seines eigenen Containers — der obersten Ebene
 
 Jedes Anheben, Verschieben, Ablegen und Abbrechen wird in einer Statusregion mit `aria-live="polite"` mit Blockname und Position angesagt, z. B. „Bild auf Position 3 von 5 verschoben." Der Griff trägt im angehobenen Zustand `aria-pressed` und nennt seine Tasten in `aria-keyshortcuts`.
 
+### Tabellenzellen {#table-cells}
+
+Der erste Klick auf eine Tabelle wählt den Block und die angeklickte Zelle aus. Über der Zelle erscheint dann die TableEditorBar mit Zeile oberhalb oder unterhalb einfügen, Spalte links oder rechts einfügen, Zellen verbinden, Zelle teilen, Zeilen löschen und Spalten löschen. Ziehen über Zellen oder Umschalt+Klick auf eine zweite Zelle wählt das Rechteck dazwischen aus, erweitert um jede verbundene Zelle, die es berührt. Ein zweiter Klick auf die ausgewählte Zelle bearbeitet sie mit der Absatz-Toolbar.
+
+| Taste (Zelle ausgewählt) | Aktion |
+|---|---|
+| `Enter` | Zelle bearbeiten |
+| `Escape` | Zellauswahl aufheben. Ein zweites `Escape` wählt den Tabellenblock ab |
+| `Delete` / `Backspace` | Abgefangen — löscht den Tabellenblock nicht |
+
+| Taste (Zelle in Bearbeitung) | Aktion |
+|---|---|
+| `Enter` | Neuen Absatz in der Zelle beginnen |
+| `Shift+Enter` | Zeilenumbruch einfügen |
+| `Tab` / `Shift+Tab` | Nächste oder vorherige Zelle in Lesereihenfolge bearbeiten. Hält an der letzten bzw. ersten Zelle |
+| `Escape` | Zurück zur Zellauswahl. Ein `Escape`, das ein Vorschlags-Popup schließt, lässt die Zelle in Bearbeitung |
+
+Ein Klick außerhalb der Tabelle verlässt sie. In einer übersetzten Sprache sind die Aktionen der TableEditorBar deaktiviert, und ein Tooltip bittet Sie, die Tabellenstruktur in der Standardsprache zu bearbeiten. Zellinhalte bleiben dort bearbeitbar, außer in einer [Nur-Text-Tabelle](/de/guide/blocks#plain-text-tables).
+
 ### Auswahl gespeicherter Blöcke
 
 Während Blöcke zum Speichern gewählt werden:

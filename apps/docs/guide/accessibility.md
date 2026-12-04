@@ -41,6 +41,25 @@ A block moves within its own container — the top level, or one column of a sec
 
 Each lift, move, drop and cancel is announced in an `aria-live="polite"` status region with the block name and its position, e.g. "Image moved to position 3 of 5." The grip carries `aria-pressed` while lifted and lists its keys in `aria-keyshortcuts`.
 
+### Table cells {#table-cells}
+
+The first click on a table selects the block and the clicked cell. The TableEditorBar then floats above the cell, with insert row above or below, insert column left or right, merge cells, split cell, delete rows and delete columns. A drag across cells, or Shift+click on a second cell, selects the rectangle between them, widened to cover every merged cell it touches. A second click on the selected cell edits it with the paragraph toolbar.
+
+| Key (cell selected) | Action |
+|---|---|
+| `Enter` | Edit the cell |
+| `Escape` | Clear the cell selection. A second `Escape` deselects the table block |
+| `Delete` / `Backspace` | Swallowed — does not delete the table block |
+
+| Key (cell being edited) | Action |
+|---|---|
+| `Enter` | Start a new paragraph in the cell |
+| `Shift+Enter` | Insert a line break |
+| `Tab` / `Shift+Tab` | Edit the next or previous cell in reading order. Stops at the last or first cell |
+| `Escape` | Return to cell selection. An `Escape` that closes a suggestion popup keeps the cell in editing |
+
+A click outside the table leaves it. In a translated language, the TableEditorBar's actions are disabled, and a tooltip says to edit the table structure in the default language. Cell content stays editable there, except in a [plain-text table](/guide/blocks#plain-text-tables).
+
 ### Saved-blocks pick session
 
 While picking blocks to save:

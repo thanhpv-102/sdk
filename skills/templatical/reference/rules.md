@@ -38,11 +38,11 @@
   every other two). Don't nest
   a section inside another section — MJML has no equivalent, so the renderer
   drops it on export.
-- **Rich text** (`title.content`, `paragraph.content`) is HTML — use inline tags
+- **Rich text** (`title.content`, `paragraph.content`, and table cell
+  `content` when the table has `cellFormat: "html"`) is HTML — use inline tags
   (`<b>`, `<i>`, `<a href>`, `<br>`, `<ul>`). Use blocks, not HTML, for layout.
-  **Table cell `content` is the exception — plain text, no inline HTML** (tags
-  render literally); for emphasis use `hasHeaderRow`, or a 2-column `section` of
-  `paragraph` blocks for a label/value layout.
+  Set `cellFormat: "html"` on every table you write: without it, cell
+  `content` is plain text and tags render literally.
 - **Merge tags** for personalization default to Liquid
   `{{contact.field_name}}` (e.g. `{{contact.first_name}}`). If the brief or an
   existing template uses another dialect the SDK ships — Handlebars

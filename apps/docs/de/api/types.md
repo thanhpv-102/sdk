@@ -504,8 +504,11 @@ interface TableBlock extends BaseBlock {
   cellPadding: number;
   fontSize: number;
   fontFamily?: string;
-  color: string;
+  /** Textfarbe. Fehlt das Feld, gilt `settings.textColor`. */
+  color?: string;
   textAlign: 'left' | 'center' | 'right';
+  /** `'html'`: Der `content` jeder Zelle ist Rich-Text-HTML. Fehlt das Feld, sind es ältere Nur-Text-Zellen, die der Renderer maskiert. */
+  cellFormat?: 'html';
 }
 
 interface TableRowData {
@@ -516,6 +519,10 @@ interface TableRowData {
 interface TableCellData {
   id: string;
   content: string;
+  /** Anzahl der Spalten, über die sich die Zelle erstreckt, eine ganze Zahl ab 1. Fehlt das Feld, gilt 1. */
+  colspan?: number;
+  /** Anzahl der Zeilen, über die sich die Zelle erstreckt, eine ganze Zahl ab 1. Fehlt das Feld, gilt 1. */
+  rowspan?: number;
 }
 ```
 

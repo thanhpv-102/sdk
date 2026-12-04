@@ -54,8 +54,30 @@ describe("CSS scanner", () => {
     ]);
   });
 
+  it("scans rich table cells as HTML and legacy plain-text cells not at all", () => {
+    const rows = [
+      {
+        id: "row",
+        cells: [
+          { id: "a", content: '<b style="float:left">x</b>' },
+          { id: "b", content: '<img src="cell.png">' },
+        ],
+      },
+    ];
+    const legacy = scanBlock(createTableBlock({ rows }));
+    expect(legacy).toEqual({ tags: [], css: [], cssTexts: [], urls: [] });
+
+    const rich = scanBlock(createTableBlock({ cellFormat: "html", rows }));
+    expect(rich.tags.map(({ tag }) => tag)).toEqual(["b", "img"]);
+    expect(rich.css.map(({ prop, value, tag }) => [prop, value, tag])).toEqual([
+      ["float", "left", "b"],
+    ]);
+    expect(rich.urls).toEqual(["cell.png"]);
+  });
+
   it("scans table cells, custom render output, videos, and layout backgrounds", () => {
     const table = createTableBlock({
+      cellFormat: "html",
       rows: [{ id: "row", cells: [{ id: "cell", content: "<em>cell</em>" }] }],
     });
     expect(scanBlock(table).tags.map(({ tag }) => tag)).toEqual(["em"]);

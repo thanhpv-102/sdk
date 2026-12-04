@@ -504,8 +504,11 @@ interface TableBlock extends BaseBlock {
   cellPadding: number;
   fontSize: number;
   fontFamily?: string;
-  color: string;
+  /** Text color. Absent inherits `settings.textColor`. */
+  color?: string;
   textAlign: 'left' | 'center' | 'right';
+  /** `'html'`: every cell's `content` is rich-text HTML. Absent: legacy plain-text cells, which the renderer escapes. */
+  cellFormat?: 'html';
 }
 
 interface TableRowData {
@@ -516,6 +519,10 @@ interface TableRowData {
 interface TableCellData {
   id: string;
   content: string;
+  /** Columns the cell spans, an integer of at least 1. Absent means 1. */
+  colspan?: number;
+  /** Rows the cell spans, an integer of at least 1. Absent means 1. */
+  rowspan?: number;
 }
 ```
 

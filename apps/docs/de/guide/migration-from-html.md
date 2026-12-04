@@ -104,7 +104,7 @@ HTML-Elemente werden auf ihre Templatical-Entsprechungen abgebildet:
 | Leeres `<td>` mit explizit gesetzter Höhe | `spacer` | Konvertiert |
 | `<td>`, dessen gesamter Inhalt ein gestyltes Text-`<a>` ist | `button` | Konvertiert (Cell-as-Button-Muster; angenähert, wenn `line-height` nicht lesbar ist) |
 | `<table>` (Layout, mehrere Zeilen/Spalten) | `section` (eine pro `<tr>`) | Konvertiert |
-| `<table>` (Datentabelle — nur Text in Zellen) | `html` | HTML-Fallback |
+| `<table>` (Datentabelle; siehe [Datentabellen](#data-tables)) | `table` mit `cellFormat: "html"` | Konvertiert (angenähert mit einer Notiz, wenn Zellen-Markup entpackt wird, eine Bildunterschrift (`<caption>`) mit Text verworfen wird, ein Style, den der Block einmal für die ganze Tabelle hält, zwischen Zellen abweicht, eine Zeile oder Zelle im Tabellenkörper eine Hintergrundfarbe hat, die Tabelle ein Hintergrundbild hat, ein `<th>` außerhalb der Kopfzeile steht oder eine Zelle `font-weight` setzt; siehe [Datentabellen](#data-tables)) |
 | Unbekannte / Custom-Elemente | `html` | HTML-Fallback |
 
 Alles, was sich nicht zuordnen lässt, wird wortgetreu in einem HTML-Block erhalten — sichtbarer Inhalt geht nicht verloren.
@@ -114,6 +114,35 @@ Eine Zelle, die Text und einen Link mischt, wird ein einzelner `paragraph`, der 
 Ein `<div>`, `<center>` oder `<main>`, das eine Tabelle umschließt, erzeugt keinen eigenen Block: Der Importer steigt hinein, unabhängig von der Verschachtelungstiefe, und ordnet die gefundenen Tabellen zu. Ein Wrapper, der nur Text enthält, behält seine `paragraph`-Zuordnung; ein Wrapper, dessen gesamter Inhalt eine Überschrift ist, wird entfernt, sodass die Überschrift selbst zugeordnet wird.
 
 Das `text-align` eines Wrappers, der nur Text enthält, gilt für jedes `<p>` darin, das kein eigenes `text-align` angibt. Ein `<p>`, das eines angibt, behält es.
+
+### Datentabellen {#data-tables}
+
+Der Importer beurteilt jede `<table>` für sich, von außen nach innen. Eine Tabelle wird zu einem `table`-Block mit `cellFormat: "html"`, wenn alles Folgende zutrifft:
+
+- Jede Zelle enthält nur Inline-Inhalt: Text, `<b>`, `<strong>`, `<i>`, `<em>`, `<u>`, `<s>`, `<small>`, `<sub>`, `<sup>`, `<br>`, `<a>`, `<span>`, `<font>`, `<p>`, `<ul>`, `<ol>`, `<li>` sowie `<div>`-Elemente, die nur diese enthalten.
+- Keine Zelle enthält ein `<img>` oder eine verschachtelte `<table>`, und kein Link in der Tabelle ist als Button gestylt.
+- Die Tabelle hat mindestens 2 Zellen.
+- Die Tabelle trägt ein Datentabellen-Merkmal: ein `<th>`, `<thead>` oder `<caption>`, ein `scope`-Attribut oder ein `colspan` oder `rowspan` über 1. Eine Tabelle ohne Merkmal zählt, wenn sie weder `role="presentation"` noch `role="none"` trägt, keine Zelle eine Breite in Prozent angibt (ein `width`-Attribut oder eine CSS-`width`, die auf `%` endet), sie mindestens 2 Zeilen und 2 Spalten hat, jede Zeile das Raster füllt und keine Zeile nur aus leeren Zellen oder Spacer-Zellen besteht.
+
+Mit einer Presentation-Rolle und prozentualen Zellbreiten bauen E-Mail-Layouts responsive Spalten. Eine Tabelle ohne Merkmal, die eines von beiden trägt, nimmt daher den Weg über Sections und Spalten. Eine Tabelle mit Merkmal bleibt unabhängig von Rolle und Zellbreiten eine Datentabelle. Manche Autoren setzen `role="presentation"` auf ein `mj-table` oder auf eine Datentabelle; eine solche Tabelle wird mit `<th>`-Zellen weiterhin ein `table`-Block. Jede andere Tabelle, auch eine reine Texttabelle aus einer einzigen Zeile (1×N) oder einer einzigen Spalte (N×1) ohne Merkmal, nimmt den [Weg über Sections und Spalten](#spalten-layout). Typische Beispiele sind eine Linkzeile im Footer und eine auf Zeilen verteilte Adresse.
+
+Der Tabellenblock übernimmt:
+
+- das HTML jeder Zelle, reduziert auf das, was ein Absatz enthalten kann. Nicht unterstützte Wrapper werden entpackt und ihr Text bleibt erhalten; der Eintrag ist dann `approximated`.
+- `colspan` und `rowspan` jeder Zelle, wenn sie über 1 liegen, gekürzt auf das Raster, das die Zellen füllen.
+- `hasHeaderRow: true`, wenn Zeile 0 in `<thead>` steht oder jede ihrer Zellen ein `<th>` ist.
+- `borderWidth`, `borderColor`, `cellPadding`, `headerBackgroundColor`, `fontSize`, `fontFamily`, `color` und `textAlign`, jeweils nur, wenn jede Zelle denselben Wert liefert. Ein Wert, der zwischen Zellen abweicht, wird nicht übernommen, und die Notiz nennt ihn.
+- die eigene Hintergrundfarbe der Tabelle als `styles.backgroundColor` des Blocks.
+
+Folgendes wird verworfen, jeweils mit einer Notiz:
+
+- eine Bildunterschrift (`<caption>`). Die Notiz entsteht nur, wenn die Bildunterschrift Text enthält.
+- Hintergrundfarben von Zeilen und Zellen im Tabellenkörper.
+- Hintergrundbilder der Tabelle, ihrer Zeilen oder ihrer Zellen.
+- die fette Darstellung eines `<th>` außerhalb der Kopfzeile.
+- Schriftstärken einzelner Zellen.
+
+Eine Datentabelle in Wrapper-Zellen oder -Tabellen behält, was diese um sie herum darstellen. Setzt der Wrapper eine Hintergrundfarbe oder ein Hintergrundbild, fügt er Padding hinzu oder bildet er ein Band über die volle Breite, steht der `table`-Block in einer einspaltigen Section, die diese Werte trägt, und die Section erhält einen eigenen Eintrag im Bericht. Innerhalb einer Spalte rückt das Padding des Wrappers den `table`-Block ein, und seine Hintergrundfarbe wird zum `styles.backgroundColor` des Blocks, wenn die Tabelle keine eigene setzt. Eine Wrapper-Farbe, die die eigene Farbe der Tabelle verdeckt, und ein Hintergrundbild des Wrappers werden dort verworfen, jeweils mit einer Notiz.
 
 ### Bildbreite {#image-width}
 

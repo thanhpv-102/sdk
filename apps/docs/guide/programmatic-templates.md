@@ -161,11 +161,12 @@ createMenuBlock({
 
 ```ts
 createTableBlock({
+  cellFormat: 'html',
   hasHeaderRow: true,
   rows: [
-    { id: crypto.randomUUID(), cells: [{ id: crypto.randomUUID(), content: 'Plan' }, { id: crypto.randomUUID(), content: 'Price' }] },
-    { id: crypto.randomUUID(), cells: [{ id: crypto.randomUUID(), content: 'Starter' }, { id: crypto.randomUUID(), content: '$9/mo' }] },
-    { id: crypto.randomUUID(), cells: [{ id: crypto.randomUUID(), content: 'Pro' }, { id: crypto.randomUUID(), content: '$29/mo' }] },
+    { id: crypto.randomUUID(), cells: [{ id: crypto.randomUUID(), content: '<p>Plan</p>' }, { id: crypto.randomUUID(), content: '<p>Price</p>' }] },
+    { id: crypto.randomUUID(), cells: [{ id: crypto.randomUUID(), content: '<p>Starter</p>' }, { id: crypto.randomUUID(), content: '<p>$9/mo</p>' }] },
+    { id: crypto.randomUUID(), cells: [{ id: crypto.randomUUID(), content: '<p>Pro</p>' }, { id: crypto.randomUUID(), content: '<p>$29/mo</p>' }] },
   ],
 })
 ```

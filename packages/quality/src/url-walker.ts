@@ -6,6 +6,7 @@ import {
   isMenu,
   isParagraph,
   isSocialIcons,
+  isTable,
   isTitle,
   isVideo,
 } from "@templatical/types";
@@ -28,7 +29,8 @@ export interface UrlOccurrence {
  *
  * Sources covered:
  *  - anchor      — `<a href>` inside `title.content`, `paragraph.content`,
- *                  `html.content` (parsed via extractAnchors)
+ *                  `html.content` and the cells of a `cellFormat: "html"`
+ *                  table (parsed via extractAnchors)
  *  - button      — `button.url`
  *  - image-link  — `image.linkUrl` (only when present + non-empty)
  *  - video       — `video.url`
@@ -42,13 +44,19 @@ export function walkUrls(content: TemplateContent): UrlOccurrence[] {
 
   walkBlocks(content, (block) => {
     if (isTitle(block) || isParagraph(block) || isHtml(block)) {
-      for (const anchor of extractAnchors(block.content)) {
-        occurrences.push({
-          url: anchor.href,
-          blockId: block.id,
-          source: "anchor",
-          label: anchor.text,
-        });
+      pushAnchors(occurrences, block.id, block.content);
+      return;
+    }
+
+    // Rich cells hold HTML like a paragraph. Plain-text cells are rendered
+    // escaped, so markup in them is text and holds no link.
+    if (isTable(block)) {
+      if (block.cellFormat === "html") {
+        for (const row of block.rows) {
+          for (const cell of row.cells) {
+            pushAnchors(occurrences, block.id, cell.content ?? "");
+          }
+        }
       }
       return;
     }
@@ -111,4 +119,19 @@ export function walkUrls(content: TemplateContent): UrlOccurrence[] {
   });
 
   return occurrences;
+}
+
+function pushAnchors(
+  occurrences: UrlOccurrence[],
+  blockId: string,
+  html: string,
+): void {
+  for (const anchor of extractAnchors(html)) {
+    occurrences.push({
+      url: anchor.href,
+      blockId,
+      source: "anchor",
+      label: anchor.text,
+    });
+  }
 }

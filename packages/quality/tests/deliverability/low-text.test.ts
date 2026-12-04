@@ -55,10 +55,18 @@ describe(id, () => {
       createTitleBlock({ content: "<h1>A</h1>" }),
       createParagraphBlock({ content: "<p>B</p>" }),
       createHtmlBlock({ content: "<div>C</div>" }),
-      createTableBlock({ rows: [{ id: "r", cells: [{ id: "c", content: "<span>D</span>" }] }] }),
+      createTableBlock({ cellFormat: "html", rows: [{ id: "r", cells: [{ id: "c", content: "<span>D</span>" }] }] }),
       createButtonBlock({ text: "E" }), menu,
     ];
     expect(check(blocks).map((issue) => issue.message)).toEqual([message(11)]);
+  });
+
+  it("counts legacy plain-text cells as written and rich cells by their text", () => {
+    const rows = [{ id: "r", cells: [{ id: "c", content: "<b>x</b> &amp;" }] }];
+    expect(check([image(), createTableBlock({ rows })]).map((issue) => issue.message))
+      .toEqual([message(14)]);
+    expect(check([image(), createTableBlock({ cellFormat: "html", rows })]).map((issue) => issue.message))
+      .toEqual([message(3)]);
   });
 
   it("counts merge tags as written and descends into section text", () => {

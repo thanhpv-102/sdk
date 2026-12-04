@@ -6,6 +6,7 @@ import {
   createMenuBlock,
   createParagraphBlock,
   createSocialIconsBlock,
+  createTableBlock,
   createVideoBlock,
 } from "@templatical/types";
 import { lintLinks } from "../../src";
@@ -44,6 +45,53 @@ describe("link.javascript-protocol", () => {
     );
     expect(issues).toHaveLength(1);
     expect(issues[0].blockId).toBe(paragraph.id);
+  });
+
+  it("fires on an anchor in a rich-text table cell", () => {
+    const content = createDefaultTemplateContent();
+    const table = createTableBlock({
+      cellFormat: "html",
+      rows: [
+        {
+          id: "r1",
+          cells: [
+            { id: "c1", content: "<p>Plain</p>" },
+            {
+              id: "c2",
+              content: '<p><a href="javascript:alert(1)">click</a></p>',
+            },
+          ],
+        },
+      ],
+    });
+    content.blocks = [table];
+    const issues = lintLinks(content).filter(
+      (i) => i.ruleId === "link.javascript-protocol",
+    );
+    expect(issues).toHaveLength(1);
+    expect(issues[0].severity).toBe("error");
+    expect(issues[0].blockId).toBe(table.id);
+    expect(issues[0].message).toContain('"javascript:"');
+  });
+
+  it("does not walk a plain-text table cell, which renders escaped", () => {
+    const content = createDefaultTemplateContent();
+    const table = createTableBlock({
+      rows: [
+        {
+          id: "r1",
+          cells: [
+            { id: "c1", content: '<a href="javascript:alert(1)">click</a>' },
+          ],
+        },
+      ],
+    });
+    content.blocks = [table];
+    expect(table.cellFormat).toBeUndefined();
+    const issues = lintLinks(content).filter(
+      (i) => i.ruleId === "link.javascript-protocol",
+    );
+    expect(issues).toEqual([]);
   });
 
   it("fires on image.linkUrl", () => {

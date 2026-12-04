@@ -181,8 +181,11 @@ export function scanBlock(block: Block): Scan {
       html.push(block.content);
       break;
     case "table":
-      for (const row of block.rows)
-        for (const cell of row.cells) html.push(cell.content);
+      // Legacy cells are plain text that the renderer escapes, so only
+      // rich cells contribute markup.
+      if (block.cellFormat === "html")
+        for (const row of block.rows)
+          for (const cell of row.cells) html.push(cell.content);
       break;
     case "custom":
       if (block.renderedHtml) html.push(block.renderedHtml);
