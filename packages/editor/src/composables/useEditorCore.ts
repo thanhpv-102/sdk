@@ -225,6 +225,7 @@ export interface BaseEditorReturn {
   setBlockHidden?: (blockId: string, hidden: boolean) => void;
   resetLocaleFields?: (blockId: string, paths?: string[]) => void;
   keepTranslations?: (blockId: string, paths: string[]) => void;
+  convertTableCellFormat?: (blockId: string) => void;
   selectedBlock: Ref<Block | null>;
   setContent: (content: TemplateContent, markDirty?: boolean) => void;
   selectBlock: (blockId: string | null) => void;
