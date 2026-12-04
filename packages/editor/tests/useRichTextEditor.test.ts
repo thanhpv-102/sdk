@@ -141,6 +141,8 @@ function mountRichText(
           loadExtensions,
           onDone,
           onClickOutsideSideEffect,
+          writeContent: options.writeContent,
+          isInsideEditingSurface: options.isInsideEditingSurface,
           editorName: 'TestEditor',
         });
         return () => h('div', { class: 'tpl-text-editor-wrapper' });
@@ -362,6 +364,30 @@ describe('useRichTextEditor', () => {
       expect(ctx.updateBlock).toHaveBeenCalledWith('abc', { content: '<p>Edited</p>' });
     });
 
+    it('sends an update to writeContent instead of updateBlock when one is passed', async () => {
+      const writeContent = vi.fn();
+      const ctx = mountRichText({ blockId: 'b1', writeContent });
+      await flushAsync();
+
+      const tipTap = ctx.api().editor.value as unknown as StubEditor;
+      tipTap.setHTMLExternally('<p>x</p>');
+
+      expect(writeContent).toHaveBeenCalledTimes(1);
+      expect(writeContent).toHaveBeenCalledWith('<p>x</p>');
+      expect(ctx.updateBlock).not.toHaveBeenCalled();
+    });
+
+    it('writes an update to the block content when no writeContent is passed', async () => {
+      const ctx = mountRichText({ blockId: 'b1' });
+      await flushAsync();
+
+      const tipTap = ctx.api().editor.value as unknown as StubEditor;
+      tipTap.setHTMLExternally('<p>x</p>');
+
+      expect(ctx.updateBlock).toHaveBeenCalledTimes(1);
+      expect(ctx.updateBlock).toHaveBeenCalledWith('b1', { content: '<p>x</p>' });
+    });
+
     it('pushes external blockContent changes into the editor when they differ', async () => {
       const ctx = mountRichText({ blockContent: '<p>Initial</p>' });
       await flushAsync();
@@ -503,6 +529,37 @@ describe('useRichTextEditor', () => {
       outside.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
 
       expect(onClickOutsideSideEffect).toHaveBeenCalledOnce();
+    });
+
+    it('does NOT call onDone when isInsideEditingSurface accepts the target', async () => {
+      const sibling = document.createElement('td');
+      sibling.className = 'tpl-table-cell';
+      document.body.appendChild(sibling);
+      const isInsideEditingSurface = vi.fn(
+        (target: HTMLElement) => target.classList.contains('tpl-table-cell'),
+      );
+      const ctx = mountRichText({ isInsideEditingSurface });
+      await flushAsync();
+
+      sibling.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+
+      expect(isInsideEditingSurface).toHaveBeenCalledWith(sibling);
+      expect(ctx.onDone).not.toHaveBeenCalled();
+    });
+
+    it('calls onDone when isInsideEditingSurface rejects the target', async () => {
+      const isInsideEditingSurface = vi.fn(
+        (target: HTMLElement) => target.classList.contains('tpl-table-cell'),
+      );
+      const ctx = mountRichText({ isInsideEditingSurface });
+      await flushAsync();
+
+      const outside = document.createElement('div');
+      document.body.appendChild(outside);
+      outside.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+
+      expect(isInsideEditingSurface).toHaveBeenCalledWith(outside);
+      expect(ctx.onDone).toHaveBeenCalledTimes(1);
     });
 
     it('suppresses onDone while a merge-tag request is pending', async () => {

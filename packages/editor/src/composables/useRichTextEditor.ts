@@ -43,6 +43,8 @@ export interface MergeTagContext {
 export interface UseRichTextEditorOptions {
   blockId: () => string;
   blockContent: () => string;
+  /** Writes the editor's HTML. Default: `updateBlock(blockId(), { content: html })`. */
+  writeContent?: (html: string) => void;
   loadExtensions: (ctx: MergeTagContext) => Promise<{
     TiptapEditor: typeof Editor;
     EC: typeof EditorContentComponent;
@@ -50,6 +52,8 @@ export interface UseRichTextEditorOptions {
   }>;
   onDone: () => void;
   onClickOutsideSideEffect?: (target: HTMLElement) => void;
+  /** A mousedown on a target this accepts does not end editing. */
+  isInsideEditingSurface?: (target: HTMLElement) => boolean;
   editorName?: string;
 }
 
@@ -207,7 +211,10 @@ export function useRichTextEditor(
         },
         onUpdate: ({ editor: e }) => {
           if (destroyed || !isEditable.value) return;
-          if (emailEditor) {
+          if (options.writeContent) {
+            lastSyncedContent = e.getHTML();
+            options.writeContent(lastSyncedContent);
+          } else if (emailEditor) {
             lastSyncedContent = e.getHTML();
             emailEditor.updateBlock(options.blockId(), {
               content: lastSyncedContent,
@@ -301,7 +308,8 @@ export function useRichTextEditor(
       innerTarget.closest(".tpl-text-editor-wrapper") ||
       innerTarget.closest(".tpl-text-toolbar") ||
       innerTarget.closest(".tpl-link-dialog") ||
-      inColorPopover
+      inColorPopover ||
+      options.isInsideEditingSurface?.(innerTarget)
     ) {
       return;
     }

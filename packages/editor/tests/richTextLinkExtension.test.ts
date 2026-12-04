@@ -14,7 +14,7 @@ import { join } from "node:path";
  *
  * The fix disables StarterKit's copy via `link: false`, leaving the explicit
  * `LinkExt` (openOnClick: false) as the only link extension. This is asserted
- * against source because the real extension config in these `.vue` files is
+ * against source because the real extension config in these modules is
  * never exercised with real TipTap — useRichTextEditor.test.ts uses stubs — so
  * a source-read is the regression guard. Remove `link: false` and this fails.
  */
@@ -26,7 +26,8 @@ function read(relPath: string): string {
 }
 
 const EDITORS = [
-  "components/blocks/ParagraphEditor.vue",
+  // ParagraphEditor.vue builds its list through loadParagraphExtensions.
+  "utils/paragraphExtensions.ts",
   "components/blocks/TitleEditor.vue",
 ];
 
@@ -47,13 +48,13 @@ describe("rich-text link extension config", () => {
     });
   }
 
-  // ParagraphEditor is the only rich-text editor that adds its own
+  // The paragraph list is the only rich-text list that adds its own
   // UnderlineExt, so it's the only one that also duplicates StarterKit's
   // bundled `underline`. Disable StarterKit's copy (keeping the explicit one)
   // so `underline` isn't registered twice. TitleEditor doesn't add UnderlineExt
   // and therefore needs no `underline: false`.
-  it("ParagraphEditor.vue: disables StarterKit's underline but keeps the explicit UnderlineExt", () => {
-    const source = read("components/blocks/ParagraphEditor.vue");
+  it("paragraphExtensions.ts: disables StarterKit's underline but keeps the explicit UnderlineExt", () => {
+    const source = read("utils/paragraphExtensions.ts");
     expect(source).toMatch(/underline:\s*false/);
     expect(source).toContain("UnderlineExt");
   });

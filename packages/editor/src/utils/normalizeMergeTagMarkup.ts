@@ -7,6 +7,7 @@ import type {
   Operation,
   SectionBlock,
   SyntaxPreset,
+  TableBlock,
   TemplateContent,
   TemplatesProvider,
   WrapperBlock,
@@ -253,19 +254,97 @@ function normalizeLocaleText<T extends LocalizedText | null>(
     : { ...text, content: { ...entry, value } };
 }
 
+/** A locale text key naming one table cell's content. */
+const TABLE_CELL_PATH = /^rows\.[^.]+\.cells\.[^.]+\.content$/;
+
+/**
+ * Normalize the cells of a table whose `cellFormat` is `"html"`, and the cell
+ * entries of its locale layers. A locale entry whose `sourceHash` matched its
+ * cell's old content is restamped to the new content's hash, as the paragraph
+ * branch of {@link normalizeBlock} does; a stale entry keeps its hash. Returns
+ * `block` itself when nothing changed.
+ */
+function normalizeRichTable(
+  block: TableBlock,
+  mergeTags: MergeTag[],
+  syntax: SyntaxPreset,
+): TableBlock {
+  const hashes = new Map<string, { before: string; after: string }>();
+  let rowsChanged = false;
+  const rows = block.rows.map((row) => {
+    if (!row || typeof row !== "object" || !Array.isArray(row.cells)) {
+      return row;
+    }
+    let cellsChanged = false;
+    const cells = row.cells.map((cell) => {
+      if (!cell || typeof cell.content !== "string") return cell;
+      const content = normalizeMergeTagsInHtml(cell.content, mergeTags, syntax);
+      if (content === cell.content) return cell;
+      cellsChanged = true;
+      hashes.set(`rows.${row.id}.cells.${cell.id}.content`, {
+        before: sourceHash(cell.content),
+        after: sourceHash(content),
+      });
+      return { ...cell, content };
+    });
+    if (!cellsChanged) return row;
+    rowsChanged = true;
+    return { ...row, cells };
+  });
+
+  let l10nChanged = false;
+  const l10n =
+    block.l10n &&
+    Object.fromEntries(
+      Object.entries(block.l10n).map(([locale, layer]) => {
+        if (!layer?.text) return [locale, layer];
+        let textChanged = false;
+        const text = Object.fromEntries(
+          Object.entries(layer.text).map(([path, entry]) => {
+            if (!TABLE_CELL_PATH.test(path) || typeof entry?.value !== "string")
+              return [path, entry];
+            const value = normalizeMergeTagsInHtml(
+              entry.value,
+              mergeTags,
+              syntax,
+            );
+            const hash = hashes.get(path);
+            const stamp =
+              hash && entry.sourceHash === hash.before
+                ? hash.after
+                : entry.sourceHash;
+            if (value === entry.value && stamp === entry.sourceHash)
+              return [path, entry];
+            textChanged = true;
+            return [path, { ...entry, value, sourceHash: stamp }];
+          }),
+        );
+        if (!textChanged) return [locale, layer];
+        l10nChanged = true;
+        return [locale, { ...layer, text }];
+      }),
+    );
+
+  if (!rowsChanged && !l10nChanged) return block;
+  return {
+    ...block,
+    ...(rowsChanged ? { rows } : {}),
+    ...(l10nChanged ? { l10n } : {}),
+  };
+}
+
 /**
  * Localized layers normalize only content on titles, paragraphs and HTML
- * blocks. Among base fields, only title and paragraph rich text is normalized. Every other merge-tag-bearing field —
+ * blocks, plus cell content on tables whose `cellFormat` is `"html"`. Among
+ * base fields, only title and paragraph rich text and `"html"`-format table
+ * cells are normalized. Every other merge-tag-bearing field —
  * `ButtonBlock.text`/`url`, `ImageBlock.alt`, `HtmlBlock.content`, custom-block
  * `fieldValues`, `settings.preheaderText` — is a plain string rendered as text,
  * so a span written into one would be displayed literally on the canvas and
  * emitted into a `url=` attribute by the renderer.
  *
- * `TableCellData.content` is span-bearing to the renderer but is deliberately
- * excluded: `TableBlock.vue` hydrates a cell with `textContent` and writes
- * `innerText` back on blur, so the first focus-and-leave on a normalized cell
- * would persist the literal markup into stored content as text. The
- * editor/renderer asymmetry there is a separate, pre-existing gap.
+ * Cells of a table without `cellFormat` are excluded for the same reason: they
+ * hold plain text, which the canvas and the renderer show as text.
  */
 function normalizeBlock(
   block: Block,
@@ -317,6 +396,12 @@ function normalizeBlock(
       return normalized;
     });
     return changed ? ({ ...block, children } as WrapperBlock) : block;
+  }
+
+  if (block.type === "table") {
+    return block.cellFormat === "html" && Array.isArray(block.rows)
+      ? normalizeRichTable(block, mergeTags, syntax)
+      : block;
   }
 
   if (block.type !== "title" && block.type !== "paragraph") return block;

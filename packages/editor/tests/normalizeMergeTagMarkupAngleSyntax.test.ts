@@ -1,13 +1,21 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import {
+  createDefaultTemplateContent,
+  createTableBlock,
   findOpenTagEnd,
   getTagAttrValue,
+  sourceHash,
   type MergeTag,
   type SyntaxPreset,
+  type TableBlock,
+  type TemplateContent,
 } from "@templatical/types";
 import { convertMergeTagsToValues } from "@templatical/renderer";
-import { normalizeMergeTagsInHtml } from "../src/utils/normalizeMergeTagMarkup";
+import {
+  normalizeMergeTagMarkup,
+  normalizeMergeTagsInHtml,
+} from "../src/utils/normalizeMergeTagMarkup";
 
 /**
  * F6 / #543 / #548 — a consumer-configured syntax whose delimiters are angle
@@ -194,5 +202,73 @@ describe("normalizeMergeTagsInHtml with an angle-bracket syntax", () => {
       '<p>Mail: <span data-merge-tag="&lt;% $email %&gt;">Email</span></p>';
 
     expect(convertMergeTagsToValues(stored)).toBe("<p>Mail: <% $email %></p>");
+  });
+});
+
+describe("rich table cells with an angle-bracket syntax", () => {
+  const bare = "<p>Mail: <% $email %></p>";
+  const chip =
+    '<p>Mail: <span data-merge-tag="&lt;% $email %&gt;">Email</span></p>';
+  const path = "rows.r1.cells.c1.content";
+
+  function contentWithTable(): TemplateContent {
+    return {
+      ...createDefaultTemplateContent(),
+      blocks: [
+        createTableBlock({
+          id: "table",
+          cellFormat: "html",
+          rows: [{ id: "r1", cells: [{ id: "c1", content: bare }] }],
+          l10n: {
+            de: {
+              text: {
+                [path]: {
+                  value: "<p>Post: <% $email %></p>",
+                  sourceHash: sourceHash(bare),
+                },
+              },
+            },
+          },
+        }),
+      ],
+    };
+  }
+
+  it("turns a bare token in an html-format cell into a merge-tag span", () => {
+    const result = normalizeMergeTagMarkup(
+      contentWithTable(),
+      SMARTY_TAGS,
+      SMARTY,
+    );
+
+    const table = result.blocks[0] as TableBlock;
+    expect(table.rows[0].cells[0].content).toBe(chip);
+  });
+
+  it("normalizes and restamps an up-to-date de cell entry", () => {
+    const result = normalizeMergeTagMarkup(
+      contentWithTable(),
+      SMARTY_TAGS,
+      SMARTY,
+    );
+
+    expect(result.blocks[0].l10n!.de.text![path]).toEqual({
+      value:
+        '<p>Post: <span data-merge-tag="&lt;% $email %&gt;">Email</span></p>',
+      sourceHash: sourceHash(chip),
+    });
+  });
+
+  it("leaves a legacy-format table cell unchanged", () => {
+    const content: TemplateContent = {
+      ...createDefaultTemplateContent(),
+      blocks: [
+        createTableBlock({
+          rows: [{ id: "r1", cells: [{ id: "c1", content: bare }] }],
+        }),
+      ],
+    };
+
+    expect(normalizeMergeTagMarkup(content, SMARTY_TAGS, SMARTY)).toBe(content);
   });
 });

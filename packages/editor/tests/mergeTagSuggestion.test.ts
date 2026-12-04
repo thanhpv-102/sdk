@@ -269,13 +269,10 @@ describe("MergeTagSuggestion extension ordering in editors", () => {
     ).toBeLessThan(suggIdx);
   }
 
-  it("ParagraphEditor configures MergeTagNode before MergeTagSuggestion", async () => {
+  it("the paragraph extension list configures MergeTagNode before MergeTagSuggestion", async () => {
     const fs = await import("node:fs");
-    const src = fs.readFileSync(
-      "src/components/blocks/ParagraphEditor.vue",
-      "utf8",
-    );
-    assertOrder(src, "ParagraphEditor.vue");
+    const src = fs.readFileSync("src/utils/paragraphExtensions.ts", "utf8");
+    assertOrder(src, "paragraphExtensions.ts");
   });
 
   it("TitleEditor configures MergeTagNode before MergeTagSuggestion", async () => {
@@ -366,16 +363,18 @@ describe("MergeTagSuggestion popoverRoot wiring", () => {
 
   it("ParagraphEditor passes popoverRoot into MergeTagSuggestion.configure", async () => {
     const fs = await import("node:fs");
-    const src = fs.readFileSync(
+    const editorSrc = fs.readFileSync(
       "src/components/blocks/ParagraphEditor.vue",
       "utf8",
     );
-    expect(src).toContain("usePopoverRoot");
+    expect(editorSrc).toContain("const popoverRoot = usePopoverRoot();");
+    expect(editorSrc).toMatch(/loadParagraphExtensions\(ctx, \{[^}]*popoverRoot,/);
+    const src = fs.readFileSync("src/utils/paragraphExtensions.ts", "utf8");
     const configureBlock = src.slice(
       src.indexOf("MergeTagSuggestion.configure"),
       src.indexOf("MergeTagSuggestion.configure") + 300,
     );
-    expect(configureBlock).toContain("popoverRoot");
+    expect(configureBlock).toContain("popoverRoot: opts.popoverRoot");
   });
 });
 

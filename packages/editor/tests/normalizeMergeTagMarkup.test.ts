@@ -18,6 +18,7 @@ import {
   createDefaultTemplateContent,
   createWrapperBlock,
   SYNTAX_PRESETS,
+  sourceHash,
   type MergeTag,
   type TemplateContent,
   type CustomBlock,
@@ -351,19 +352,128 @@ describe("normalizeMergeTagMarkup", () => {
     expect(result.settings.preheaderText).toBe("Hi {{first_name}}");
   });
 
-  // Q3 — TableBlock.vue hydrates a cell via `textContent` and writes back
-  // `innerText` on blur, so a normalized cell would persist literal markup as
-  // text the first time a user focuses and leaves it.
-  it("leaves TableCellData.content byte-identical", () => {
-    const table = createTableBlock();
-    table.rows = [{ cells: [{ content: "Hi {{first_name}}" }] }];
+  // A table without `cellFormat` holds plain text, which the canvas and the
+  // renderer show as text, so a span written into a cell would show literally.
+  it("leaves legacy-format TableCellData.content byte-identical", () => {
+    const table = createTableBlock({
+      rows: [{ id: "r1", cells: [{ id: "c1", content: "Hi {{first_name}}" }] }],
+    });
     const content = contentWith([table]);
 
     const result = normalizeMergeTagMarkup(content, TAGS, LIQUID);
 
+    expect(result).toBe(content);
     expect((result.blocks[0] as typeof table).rows[0].cells[0].content).toBe(
       "Hi {{first_name}}",
     );
+  });
+
+  describe("rich table cells", () => {
+    const bare = "<p>Hi {{first_name}}</p>";
+    const chip =
+      '<p>Hi <span data-merge-tag="{{first_name}}">First Name</span></p>';
+
+    function richTable(
+      cell: string,
+      l10n?: Block["l10n"],
+    ): ReturnType<typeof createTableBlock> {
+      return createTableBlock({
+        id: "table",
+        cellFormat: "html",
+        rows: [
+          {
+            id: "r1",
+            cells: [
+              { id: "c1", content: cell },
+              { id: "c2", content: "<p>Plain</p>" },
+            ],
+          },
+        ],
+        ...(l10n ? { l10n } : {}),
+      });
+    }
+
+    it("turns a bare token in an html-format cell into a merge-tag span", () => {
+      const table = richTable(bare);
+      const result = normalizeMergeTagMarkup(contentWith([table]), TAGS, LIQUID);
+
+      const rows = (result.blocks[0] as typeof table).rows;
+      expect(rows[0].cells[0].content).toBe(chip);
+      expect(rows[0].cells[1]).toBe(table.rows[0].cells[1]);
+      expect(table.rows[0].cells[0].content).toBe(bare);
+    });
+
+    it("returns an html-format table without tokens as the same reference", () => {
+      const table = richTable("<p>Nothing here</p>");
+      const content = contentWith([table]);
+
+      expect(normalizeMergeTagMarkup(content, TAGS, LIQUID)).toBe(content);
+    });
+
+    it("returns an html-format table with non-array rows unchanged", () => {
+      const table = richTable(bare);
+      (table as unknown as { rows: unknown }).rows = null;
+      const content = contentWith([table]);
+
+      expect(normalizeMergeTagMarkup(content, TAGS, LIQUID)).toBe(content);
+    });
+
+    it("normalizes a de cell entry and restamps it like the paragraph branch", () => {
+      const path = "rows.r1.cells.c1.content";
+      const table = richTable(bare, {
+        de: {
+          text: {
+            [path]: {
+              value: "<p>Hallo {{first_name}}</p>",
+              sourceHash: sourceHash(bare),
+            },
+          },
+        },
+        fr: {
+          text: {
+            [path]: {
+              value: "<p>Salut {{first_name}}</p>",
+              sourceHash: "stale000",
+            },
+          },
+        },
+      });
+      const paragraph = createParagraphBlock({
+        content: bare,
+        l10n: {
+          de: {
+            text: {
+              content: {
+                value: "<p>Hallo {{first_name}}</p>",
+                sourceHash: sourceHash(bare),
+              },
+            },
+          },
+        },
+      });
+
+      const result = normalizeMergeTagMarkup(
+        contentWith([table, paragraph]),
+        TAGS,
+        LIQUID,
+      );
+
+      const tableL10n = result.blocks[0].l10n!;
+      const paragraphL10n = result.blocks[1].l10n!;
+      expect(tableL10n.de.text![path]).toEqual({
+        value:
+          '<p>Hallo <span data-merge-tag="{{first_name}}">First Name</span></p>',
+        sourceHash: sourceHash(chip),
+      });
+      expect(tableL10n.de.text![path]).toEqual(
+        paragraphL10n.de.text!.content,
+      );
+      expect(tableL10n.fr.text![path]).toEqual({
+        value:
+          '<p>Salut <span data-merge-tag="{{first_name}}">First Name</span></p>',
+        sourceHash: "stale000",
+      });
+    });
   });
 
   it("returns the same content reference when nothing changed", () => {

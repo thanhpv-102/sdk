@@ -13,6 +13,11 @@ const EDITOR_SRC = readFileSync(
   "utf-8",
 );
 
+const EXTENSIONS_SRC = readFileSync(
+  resolve(__dirname, "../src/utils/paragraphExtensions.ts"),
+  "utf-8",
+);
+
 const ALIGNMENTS = ["left", "center", "right", "justify"] as const;
 
 describe("ParagraphToolbar alignment controls", () => {
@@ -59,13 +64,19 @@ describe("ParagraphToolbar alignment controls", () => {
 
 describe("ParagraphEditor TextAlign wiring", () => {
   it("registers TextAlign for the paragraph type", () => {
-    expect(EDITOR_SRC).toContain("TextAlign.extend");
-    expect(EDITOR_SRC).toContain('types: ["paragraph"]');
+    expect(EDITOR_SRC).toContain("loadParagraphExtensions(ctx");
+    expect(EXTENSIONS_SRC).toContain("TextAlign.extend");
+    expect(EXTENSIONS_SRC).toContain('types: ["paragraph"]');
   });
 
   it("starts new paragraphs at the content-direction start edge", () => {
-    expect(EDITOR_SRC).toContain("defaultAlignment");
+    expect(EDITOR_SRC).toContain(
+      "defaultAlignment: () => defaultAlignment.value",
+    );
     expect(EDITOR_SRC).toContain("resolveContentDirection");
+    expect(EXTENSIONS_SRC).toContain(
+      "defaultAlignment: opts.defaultAlignment()",
+    );
   });
 
   it("relies on a TipTap default that still permits justify", () => {

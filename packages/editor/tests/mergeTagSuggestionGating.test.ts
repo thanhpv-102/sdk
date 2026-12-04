@@ -11,7 +11,7 @@ interface GateInput {
   autocompleteEnabled: boolean;
 }
 
-/** Mirrors the gate used in ParagraphEditor.vue + TitleEditor.vue. */
+/** Mirrors the gate used in paragraphExtensions.ts + TitleEditor.vue. */
 function shouldAppendSuggestion(input: GateInput): boolean {
   const triggerChar = getSyntaxTriggerChar(input.syntax);
   return (
@@ -140,12 +140,9 @@ describe('MergeTagSuggestion wired into editors', () => {
   // text editors. Logic of the gate is covered by `shouldAppendSuggestion`
   // tests above — this just guards against accidental deletion of the
   // wiring, without coupling to the exact gate expression.
-  it('ParagraphEditor configures MergeTagSuggestion', async () => {
+  it('the paragraph extension list configures MergeTagSuggestion', async () => {
     const fs = await import('node:fs');
-    const src = fs.readFileSync(
-      'src/components/blocks/ParagraphEditor.vue',
-      'utf8',
-    );
+    const src = fs.readFileSync('src/utils/paragraphExtensions.ts', 'utf8');
     expect(src).toContain('MergeTagSuggestion.configure');
   });
 

@@ -131,8 +131,8 @@ describe("LineBoundaryKeys wiring", () => {
     expect(read("extensions/index.ts")).toContain("LineBoundaryKeys");
   });
 
-  it("ParagraphEditor registers it in its extension list", () => {
-    const src = read("components/blocks/ParagraphEditor.vue");
+  it("the paragraph extension list registers it", () => {
+    const src = read("utils/paragraphExtensions.ts");
     expect(src).toContain("LineBoundaryKeys");
   });
 
