@@ -346,7 +346,7 @@ export function getInnerHtml($el: Cheerio<Element>): string {
   return $el.html() ?? "";
 }
 
-function ensureParagraphWrapped(html: string): string {
+export function ensureParagraphWrapped(html: string): string {
   if (!html.trim()) return "<p></p>";
   if (/<(p|h[1-6]|ul|ol|blockquote)[\s>]/i.test(html)) return html;
   return `<p>${html}</p>`;

@@ -553,15 +553,68 @@ describe("convertHtmlTemplate — html-fallback for unknown elements", () => {
   });
 });
 
-describe("convertHtmlTemplate — data table preservation", () => {
-  it("table without layout content preserved as html block with html-fallback status", () => {
+describe("convertHtmlTemplate — data tables", () => {
+  it("imports a text-only 2×2 table as a converted table block", () => {
     const r = convertHtmlTemplate(
-      "<html><body><table><tr><td>Name</td><td>Age</td></tr><tr><td>Ada</td><td>30</td></tr></table></body></html>",
+      "<html><body><table><tr><th>Name</th><th>Age</th></tr><tr><td>Ada</td><td>30</td></tr></table></body></html>",
     );
-    const dataFallback = r.report.entries.find(
-      (e) => e.sourceTag === "table" && e.status === "html-fallback",
+
+    expect(r.content.blocks.map((block) => block.type)).toEqual(["table"]);
+    const table = r.content.blocks[0];
+    if (table.type !== "table") throw new Error("expected table block");
+    expect(table.cellFormat).toBe("html");
+    expect(table.hasHeaderRow).toBe(true);
+    expect(
+      table.rows.map((row) => row.cells.map((cell) => cell.content)),
+    ).toEqual([
+      ["<p>Name</p>", "<p>Age</p>"],
+      ["<p>Ada</p>", "<p>30</p>"],
+    ]);
+    expect(r.report.entries).toEqual([
+      {
+        sourceTag: "table",
+        templaticalBlockType: "table",
+        status: "converted",
+      },
+    ]);
+  });
+
+  it("imports a data table inside a layout cell as a table block in that column", () => {
+    const r = convertHtmlTemplate(
+      `<html><body><table role="presentation"><tr>
+        <td><img src="https://x.test/p.png" alt="Product" width="200"></td>
+        <td><table><tr><td>Size</td><td>M</td></tr><tr><td>Color</td><td><span style="color: #ff0000">Red</span></td></tr></table></td>
+      </tr></table></body></html>`,
     );
-    expect(dataFallback).toBeDefined();
+
+    expect(r.content.blocks).toHaveLength(1);
+    const section = r.content.blocks[0] as SectionBlock;
+    expect(section.columns).toBe("2");
+    expect(section.children.map((column) => column.map((b) => b.type))).toEqual(
+      [["image"], ["table"]],
+    );
+    const table = section.children[1][0];
+    if (table.type !== "table") throw new Error("expected table block");
+    expect(
+      table.rows.map((row) => row.cells.map((cell) => cell.content)),
+    ).toEqual([
+      ["<p>Size</p>", "<p>M</p>"],
+      ["<p>Color</p>", '<p><span style="color: #ff0000">Red</span></p>'],
+    ]);
+  });
+
+  it("imports a footer link row as a section, not a table block or html block", () => {
+    const r = convertHtmlTemplate(
+      `<html><body><table><tr>
+        <td><a href="https://x.test/about">About</a></td>
+        <td><a href="https://x.test/contact">Contact</a></td>
+        <td><a href="https://x.test/unsub">Unsubscribe</a></td>
+      </tr></table></body></html>`,
+    );
+
+    expect(r.content.blocks.map((block) => block.type)).toEqual(["section"]);
+    expect((r.content.blocks[0] as SectionBlock).columns).toBe("3");
+    expect(r.report.summary.htmlFallback).toBe(0);
   });
 });
 
@@ -852,23 +905,22 @@ describe("convertHtmlTemplate — every section is accounted for in the report",
     );
 
     // Enumerated by hand from the markup: the layout row's two cells give a
-    // title and a paragraph, the row itself gives a section, and the bare
-    // data table falls back to one html block. Four entries, three of them
-    // converted and one an html fallback.
-    expect(content.blocks.map((b) => b.type)).toEqual(["section", "html"]);
+    // title and a paragraph, the row itself gives a section, and the 2×2
+    // data table gives one table block. Four entries, all converted.
+    expect(content.blocks.map((b) => b.type)).toEqual(["section", "table"]);
     expect(
       report.entries.map((entry) => [entry.sourceTag, entry.status]),
     ).toEqual([
       ["h1", "converted"],
       ["p", "converted"],
       ["tr", "converted"],
-      ["table", "html-fallback"],
+      ["table", "converted"],
     ]);
     expect(report.summary).toEqual({
       total: 4,
-      converted: 3,
+      converted: 4,
       approximated: 0,
-      htmlFallback: 1,
+      htmlFallback: 0,
       skipped: 0,
     });
 

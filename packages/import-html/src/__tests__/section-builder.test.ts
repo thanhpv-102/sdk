@@ -5,7 +5,7 @@ import { load } from "cheerio";
 import { describe, expect, it } from "vitest";
 import { processTable } from "../section-builder";
 import { convertHtmlTemplate } from "../converter";
-import type { Block, SectionBlock } from "@templatical/types";
+import type { Block, SectionBlock, TableBlock } from "@templatical/types";
 import type { Element } from "domhandler";
 import type { Cheerio } from "cheerio";
 import type { ImportReportEntry } from "../types";
@@ -174,16 +174,11 @@ describe("processTable — styled loose anchor in a cell becomes a button", () =
   });
 });
 
-describe("processTable — data table preserved as HTML fallback", () => {
-  it("treats an empty table selection as a data-table fallback", () => {
+describe("processTable — tables that are not data tables", () => {
+  it("returns no blocks for an empty table selection", () => {
     const { blocks, entries } = runTable("<div>No table</div>");
-    expect(blocks.map((block) => block.type)).toEqual(["html"]);
-    expect(entries[0]).toEqual({
-      sourceTag: "table",
-      templaticalBlockType: "html",
-      status: "html-fallback",
-      note: "Data table preserved as HTML block.",
-    });
+    expect(blocks).toEqual([]);
+    expect(entries).toEqual([]);
   });
   it("classifies a content tag inside a cell as layout", () => {
     const { blocks } = runTable("<table><tr><td><p>Body</p></td></tr></table>");
@@ -195,13 +190,6 @@ describe("processTable — data table preserved as HTML fallback", () => {
       "<table><tr><td><custom>Body</custom></td></tr></table>",
     );
     expect(blocks.map((block) => block.type)).toEqual(["section"]);
-  });
-
-  it("keeps a text-only table as HTML", () => {
-    const { blocks } = runTable(
-      "<table><tr><th>Name</th><td>Ada</td></tr></table>",
-    );
-    expect(blocks.map((block) => block.type)).toEqual(["html"]);
   });
 
   it("converts 800 nested single-cell tables within the scan budget", () => {
@@ -219,32 +207,778 @@ describe("processTable — data table preserved as HTML fallback", () => {
     }, 200);
   }, 30000);
 
-  it("a bare data table (text-only cells) returns a single html-fallback block", () => {
-    const { blocks, entries } = runTable(
-      `<table><tr><td>Name</td><td>Age</td></tr><tr><td>Ada</td><td>30</td></tr></table>`,
-      false,
-    );
-    expect(blocks).toHaveLength(1);
-    expect(blocks[0].type).toBe("html");
-    expect(entries).toHaveLength(1);
-    expect(entries[0]).toEqual({
-      sourceTag: "table",
-      templaticalBlockType: "html",
-      status: "html-fallback",
-      note: "Data table preserved as HTML block.",
-    });
-  });
-
   it("a layout table with no rows returns no blocks", () => {
-    // isLayoutTable is true (it finds the descendant <img> in the caption), but
-    // there are no <tr> rows, so the early row-length guard returns [] without
-    // emitting any section or fallback entry.
+    // The caption's image keeps the table out of the data-table path, and
+    // with no <tr> rows the row-length guard returns [] without emitting any
+    // section or entry.
     const { blocks, entries } = runTable(
       `<table role="presentation"><caption><img src="https://x/cap.jpg" /></caption></table>`,
       false,
     );
     expect(blocks).toEqual([]);
     expect(entries).toEqual([]);
+  });
+});
+
+/** Each cell's content, row by row. */
+function cellContents(block: Block): string[][] {
+  if (block.type !== "table") throw new Error("expected table block");
+  return block.rows.map((row) => row.cells.map((cell) => cell.content));
+}
+
+function onlyTable(blocks: Block[]): TableBlock {
+  expect(blocks.map((block) => block.type)).toEqual(["table"]);
+  return blocks[0] as TableBlock;
+}
+
+const TABLE_ENTRY: ImportReportEntry = {
+  sourceTag: "table",
+  templaticalBlockType: "table",
+  status: "converted",
+};
+
+describe("processTable — data tables become table blocks", () => {
+  it("turns a 3×3 table with bold text and a link into a converted table block", () => {
+    const { blocks, entries } = runTable(
+      `<table>
+        <tr><td>Item</td><td>Qty</td><td>Price</td></tr>
+        <tr><td><b>Widget</b></td><td>2</td><td><a href="https://shop.test/w">$4</a></td></tr>
+        <tr><td>Gadget</td><td>1</td><td>$9</td></tr>
+      </table>`,
+    );
+
+    const table = onlyTable(blocks);
+    expect(table.cellFormat).toBe("html");
+    expect(table.hasHeaderRow).toBe(false);
+    expect(cellContents(table)).toEqual([
+      ["<p>Item</p>", "<p>Qty</p>", "<p>Price</p>"],
+      [
+        "<p><b>Widget</b></p>",
+        "<p>2</p>",
+        '<p><a href="https://shop.test/w">$4</a></p>',
+      ],
+      ["<p>Gadget</p>", "<p>1</p>", "<p>$9</p>"],
+    ]);
+    expect(
+      table.rows.flatMap((row) =>
+        row.cells.map((cell) => [cell.colspan, cell.rowspan]),
+      ),
+    ).toEqual(Array.from({ length: 9 }, () => [undefined, undefined]));
+    // Nothing states a border, so there is none, as in HTML. Nothing else
+    // states a table-wide style, so the other defaults stand.
+    expect({
+      borderColor: table.borderColor,
+      borderWidth: table.borderWidth,
+      cellPadding: table.cellPadding,
+      fontSize: table.fontSize,
+      fontFamily: table.fontFamily,
+      color: table.color,
+      textAlign: table.textAlign,
+      headerBackgroundColor: table.headerBackgroundColor,
+      styles: table.styles,
+    }).toEqual({
+      borderColor: "#e0e0e0",
+      borderWidth: 0,
+      cellPadding: 8,
+      fontSize: 15,
+      fontFamily: undefined,
+      color: undefined,
+      textAlign: "left",
+      headerBackgroundColor: undefined,
+      styles: { padding: { top: 0, right: 0, bottom: 0, left: 0 } },
+    });
+    expect(entries).toEqual([TABLE_ENTRY]);
+  });
+
+  it("reads a header row of <th> and its colspan from a 2×2 table", () => {
+    const { blocks, entries } = runTable(
+      `<table><tr><th colspan="2">Totals</th></tr><tr><td>Net</td><td>$10</td></tr></table>`,
+    );
+
+    const table = onlyTable(blocks);
+    expect(table.hasHeaderRow).toBe(true);
+    expect(table.rows[0].cells).toHaveLength(1);
+    expect(table.rows[0].cells[0].colspan).toBe(2);
+    expect(table.rows[0].cells[0].rowspan).toBeUndefined();
+    expect(cellContents(table)).toEqual([
+      ["<p>Totals</p>"],
+      ["<p>Net</p>", "<p>$10</p>"],
+    ]);
+    expect(entries).toEqual([TABLE_ENTRY]);
+  });
+
+  it("turns a pure-text 2×2 table into a table block", () => {
+    const { blocks, entries } = runTable(
+      `<table><tr><td>Name</td><td>Age</td></tr><tr><td>Ada</td><td>30</td></tr></table>`,
+    );
+
+    const table = onlyTable(blocks);
+    expect(cellContents(table)).toEqual([
+      ["<p>Name</p>", "<p>Age</p>"],
+      ["<p>Ada</p>", "<p>30</p>"],
+    ]);
+    expect(entries).toEqual([TABLE_ENTRY]);
+  });
+
+  it("reads a 1×2 row with a <th> as a data table with no header row", () => {
+    const { blocks, entries } = runTable(
+      "<table><tr><th>Name</th><td>Ada</td></tr></table>",
+    );
+
+    const table = onlyTable(blocks);
+    // Row 0 mixes <th> and <td>, so it is not a header row, and the <th>
+    // loses its bold.
+    expect(table.hasHeaderRow).toBe(false);
+    expect(cellContents(table)).toEqual([["<p>Name</p>", "<p>Ada</p>"]]);
+    expect(entries).toEqual([
+      {
+        sourceTag: "table",
+        templaticalBlockType: "table",
+        status: "approximated",
+        note: "Header cells outside the header row lose their bold styling.",
+      },
+    ]);
+  });
+
+  it("reads a row inside <thead> as the header row", () => {
+    const { blocks } = runTable(
+      `<table><thead><tr><td>H1</td><td>H2</td></tr></thead><tbody><tr><td>a</td><td>b</td></tr></tbody></table>`,
+    );
+
+    const table = onlyTable(blocks);
+    expect(table.hasHeaderRow).toBe(true);
+    expect(cellContents(table)).toEqual([
+      ["<p>H1</p>", "<p>H2</p>"],
+      ["<p>a</p>", "<p>b</p>"],
+    ]);
+  });
+
+  it("reads a 1×2 row whose cell has a scope attribute as a data table", () => {
+    const { blocks } = runTable(
+      `<table><tr><td scope="row">Plan</td><td>Pro</td></tr></table>`,
+    );
+
+    expect(cellContents(onlyTable(blocks))).toEqual([
+      ["<p>Plan</p>", "<p>Pro</p>"],
+    ]);
+  });
+
+  it("reads a single row with a colspan as a data table", () => {
+    const { blocks } = runTable(
+      `<table><tr><td colspan="2">Wide</td><td>Narrow</td></tr></table>`,
+    );
+
+    const table = onlyTable(blocks);
+    expect(table.rows[0].cells.map((cell) => cell.colspan)).toEqual([
+      2,
+      undefined,
+    ]);
+  });
+
+  it("drops a rowspan that reaches past the last row", () => {
+    const { blocks } = runTable(
+      `<table><tr><td rowspan="3">Tall</td><td>a</td></tr><tr><td>b</td></tr></table>`,
+    );
+
+    const table = onlyTable(blocks);
+    expect(table.rows[0].cells.map((cell) => cell.rowspan)).toEqual([
+      2,
+      undefined,
+    ]);
+  });
+
+  it("drops a caption, reporting the table as approximated", () => {
+    const { blocks, entries } = runTable(
+      `<table><caption>Prices</caption><tr><td>A</td><td>B</td></tr></table>`,
+    );
+
+    expect(cellContents(onlyTable(blocks))).toEqual([["<p>A</p>", "<p>B</p>"]]);
+    expect(entries).toEqual([
+      {
+        sourceTag: "table",
+        templaticalBlockType: "table",
+        status: "approximated",
+        note: 'The table caption "Prices" was dropped.',
+      },
+    ]);
+  });
+
+  it("reports a cell whose markup was unwrapped as approximated", () => {
+    const { blocks, entries } = runTable(
+      `<table><tr><td><small>a</small></td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>`,
+    );
+
+    expect(cellContents(onlyTable(blocks))[0]).toEqual([
+      "<p>a</p>",
+      "<p>b</p>",
+    ]);
+    expect(entries).toEqual([
+      {
+        sourceTag: "table",
+        templaticalBlockType: "table",
+        status: "approximated",
+        note: "Unsupported markup in a table cell was unwrapped; its text is kept.",
+      },
+    ]);
+  });
+
+  it("reads a cell holding an inline-only <div> as data", () => {
+    const { blocks, entries } = runTable(
+      `<table><tr><td><div>a <b>b</b></div></td><td>c</td></tr><tr><td>d</td><td>e</td></tr></table>`,
+    );
+
+    expect(cellContents(onlyTable(blocks))[0]).toEqual([
+      "<p>a <b>b</b></p>",
+      "<p>c</p>",
+    ]);
+    // The <div> is unwrapped, which counts as lossy.
+    expect(entries[0].status).toBe("approximated");
+  });
+
+  it("keeps lists and paragraphs in a data cell", () => {
+    const { blocks } = runTable(
+      `<table><tr><td><p>One</p><p>Two</p></td><td><ul><li>x</li><li>y</li></ul></td></tr><tr><td>c</td><td>d</td></tr></table>`,
+    );
+
+    expect(cellContents(onlyTable(blocks))[0]).toEqual([
+      "<p>One</p><p>Two</p>",
+      "<ul><li>x</li><li>y</li></ul>",
+    ]);
+  });
+
+  it("reads an empty cell as an empty paragraph, and the table stays data", () => {
+    const { blocks } = runTable(
+      `<table><tr><td>&nbsp;</td><td>b</td></tr><tr><td></td><td>d</td></tr></table>`,
+    );
+
+    expect(cellContents(onlyTable(blocks))).toEqual([
+      ["<p></p>", "<p>b</p>"],
+      ["<p></p>", "<p>d</p>"],
+    ]);
+  });
+
+  it("keeps a marked table with a blank row as data", () => {
+    const { blocks } = runTable(
+      `<table><tr><th>A</th><th>B</th></tr><tr><td>&nbsp;</td><td></td></tr><tr><td>c</td></tr></table>`,
+    );
+
+    expect(cellContents(onlyTable(blocks))).toEqual([
+      ["<p>A</p>", "<p>B</p>"],
+      ["<p></p>", "<p></p>"],
+      ["<p>c</p>"],
+    ]);
+  });
+
+  it("keeps a 2×2 table of padded cells with a mailto link cell as a table block", () => {
+    const { blocks, entries } = runTable(
+      `<table>
+        <tr><td style="padding: 10px">Ada</td><td style="padding: 10px"><a href="mailto:x@y.z">Mail</a></td></tr>
+        <tr><td style="padding: 10px">Bob</td><td style="padding: 10px">n/a</td></tr>
+      </table>`,
+    );
+
+    const table = onlyTable(blocks);
+    expect(cellContents(table)).toEqual([
+      ["<p>Ada</p>", '<p><a href="mailto:x@y.z">Mail</a></p>'],
+      ["<p>Bob</p>", "<p>n/a</p>"],
+    ]);
+    expect(table.cellPadding).toBe(10);
+    expect(entries).toEqual([TABLE_ENTRY]);
+  });
+
+  it("puts a data table reached from a layout cell in that cell's column", () => {
+    const { blocks, entries } = runTable(
+      `<table role="presentation"><tr><td>
+        <h2>Prices</h2>
+        <table><tr><td>A</td><td>B</td></tr><tr><td>C</td><td>D</td></tr></table>
+      </td></tr></table>`,
+    );
+
+    expect(blocks).toHaveLength(1);
+    const section = blocks[0] as SectionBlock;
+    expect(section.type).toBe("section");
+    expect(section.children[0].map((block) => block.type)).toEqual([
+      "title",
+      "table",
+    ]);
+    expect(cellContents(section.children[0][1])).toEqual([
+      ["<p>A</p>", "<p>B</p>"],
+      ["<p>C</p>", "<p>D</p>"],
+    ]);
+    expect(entries.map((entry) => [entry.sourceTag, entry.status])).toEqual([
+      ["h2", "converted"],
+      ["table", "converted"],
+      ["tr", "converted"],
+    ]);
+  });
+});
+
+describe("processTable — table-wide styles of a data table", () => {
+  const CELL =
+    "border: 2px solid #333333; padding: 6px; color: #222222; text-align: center; font-size: 14px; font-family: Georgia, serif";
+
+  it("reads the styles every cell agrees on", () => {
+    const { blocks, entries } = runTable(
+      `<table>
+        <tr><th style="${CELL}; background-color: #eeeeee">H1</th><th style="${CELL}; background-color: #eeeeee">H2</th></tr>
+        <tr><td style="${CELL}">a</td><td style="${CELL}">b</td></tr>
+      </table>`,
+    );
+
+    const table = onlyTable(blocks);
+    expect({
+      hasHeaderRow: table.hasHeaderRow,
+      borderColor: table.borderColor,
+      borderWidth: table.borderWidth,
+      cellPadding: table.cellPadding,
+      fontSize: table.fontSize,
+      fontFamily: table.fontFamily,
+      color: table.color,
+      textAlign: table.textAlign,
+      headerBackgroundColor: table.headerBackgroundColor,
+    }).toEqual({
+      hasHeaderRow: true,
+      borderColor: "#333333",
+      borderWidth: 2,
+      cellPadding: 6,
+      fontSize: 14,
+      fontFamily: "Georgia",
+      color: "#222222",
+      textAlign: "center",
+      headerBackgroundColor: "#eeeeee",
+    });
+    expect(entries).toEqual([TABLE_ENTRY]);
+  });
+
+  it("reads the font from the <table>, the padding from cellpadding and the fill from bgcolor", () => {
+    const { blocks, entries } = runTable(
+      `<table cellpadding="4" bgcolor="#fafafa" style="font-size: 13px; font-family: Arial, sans-serif">
+        <tr><th bgcolor="#dddddd">H1</th><th bgcolor="#dddddd">H2</th></tr>
+        <tr><td align="right">a</td><td align="right">b</td></tr>
+      </table>`,
+    );
+
+    const table = onlyTable(blocks);
+    expect({
+      cellPadding: table.cellPadding,
+      fontSize: table.fontSize,
+      fontFamily: table.fontFamily,
+      headerBackgroundColor: table.headerBackgroundColor,
+      backgroundColor: table.styles.backgroundColor,
+    }).toEqual({
+      cellPadding: 4,
+      fontSize: 13,
+      fontFamily: "Arial",
+      headerBackgroundColor: "#dddddd",
+      backgroundColor: "#fafafa",
+    });
+    // Only the body cells state an alignment, so the cells don't agree.
+    expect(table.textAlign).toBe("left");
+    expect(entries).toEqual([
+      {
+        sourceTag: "table",
+        templaticalBlockType: "table",
+        status: "approximated",
+        note: "Cell styles a table block holds once for the whole table differ between cells and were not kept: text-align.",
+      },
+    ]);
+  });
+
+  it("keeps the defaults where cells disagree, naming each field in the note", () => {
+    const { blocks, entries } = runTable(
+      `<table>
+        <tr><td style="color: #ff0000; padding: 4px; border: 1px solid #000000">a</td><td style="color: #0000ff; padding: 4px 8px; border-bottom: 1px solid #000000">b</td></tr>
+        <tr><td style="color: #ff0000; padding: 4px">c</td><td style="background-color: #ffff00">d</td></tr>
+      </table>`,
+    );
+
+    const table = onlyTable(blocks);
+    expect({
+      borderColor: table.borderColor,
+      borderWidth: table.borderWidth,
+      cellPadding: table.cellPadding,
+      color: table.color,
+    }).toEqual({
+      borderColor: "#e0e0e0",
+      borderWidth: 1,
+      cellPadding: 8,
+      color: undefined,
+    });
+    expect(entries).toEqual([
+      {
+        sourceTag: "table",
+        templaticalBlockType: "table",
+        status: "approximated",
+        note: "Cell styles a table block holds once for the whole table differ between cells and were not kept: border, padding, color. A table block has no per-cell background, so the cell background colors were not kept.",
+      },
+    ]);
+  });
+
+  it("reads the <table border> attribute when the cells state no border", () => {
+    const cells = "<tr><td>a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr>";
+    const width = (attrs: string) =>
+      onlyTable(runTable(`<table ${attrs}>${cells}</table>`).blocks)
+        .borderWidth;
+
+    expect(width('border="1"')).toBe(1);
+    expect(width('border="0" cellpadding="0" cellspacing="0"')).toBe(0);
+    expect(width("")).toBe(0);
+  });
+
+  it("lets a border every cell states win over the <table border> attribute", () => {
+    const BORDER = "border: 3px solid #111111";
+    const { blocks } = runTable(
+      `<table border="1">
+        <tr><td style="${BORDER}">a</td><td style="${BORDER}">b</td></tr>
+        <tr><td style="${BORDER}">c</td><td style="${BORDER}">d</td></tr>
+      </table>`,
+    );
+
+    expect(onlyTable(blocks).borderWidth).toBe(3);
+  });
+
+  it("falls back to the <table>'s color and alignment", () => {
+    const { blocks, entries } = runTable(
+      `<table style="color: #333333; text-align: center">
+        <tr><td>a</td><td style="color: #333333">b</td></tr>
+        <tr><td>c</td><td>d</td></tr>
+      </table>`,
+    );
+
+    const table = onlyTable(blocks);
+    expect([table.color, table.textAlign]).toEqual(["#333333", "center"]);
+    expect(entries).toEqual([TABLE_ENTRY]);
+
+    const own = onlyTable(
+      runTable(
+        `<table style="text-align: right"><tr><td align="left">a</td><td align="left">b</td></tr><tr><td align="left">c</td><td align="left">d</td></tr></table>`,
+      ).blocks,
+    );
+    expect(own.textAlign).toBe("left");
+  });
+
+  it("doesn't read <table align> as cell text alignment", () => {
+    const { blocks, entries } = runTable(
+      `<table align="center"><tr><td>a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>`,
+    );
+
+    expect(onlyTable(blocks).textAlign).toBe("left");
+    expect(entries).toEqual([TABLE_ENTRY]);
+  });
+
+  it("notes a <th> outside the header row, such as a row header", () => {
+    const { blocks, entries } = runTable(
+      `<table><tr><th>Plan</th><th>Price</th></tr><tr><th scope="row">Pro</th><td>$9</td></tr></table>`,
+    );
+
+    expect(onlyTable(blocks).hasHeaderRow).toBe(true);
+    expect(entries).toEqual([
+      {
+        sourceTag: "table",
+        templaticalBlockType: "table",
+        status: "approximated",
+        note: "Header cells outside the header row lose their bold styling.",
+      },
+    ]);
+  });
+
+  it("notes a per-cell font-weight", () => {
+    const { entries } = runTable(
+      `<table><tr><td style="font-weight: bold">a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>`,
+    );
+
+    expect(entries).toEqual([
+      {
+        sourceTag: "table",
+        templaticalBlockType: "table",
+        status: "approximated",
+        note: "Per-cell font weights were not kept.",
+      },
+    ]);
+  });
+
+  it("reads a border of none as width 0", () => {
+    const { blocks } = runTable(
+      `<table><tr><th style="border: none">a</th><th style="border: 0">b</th></tr></table>`,
+    );
+
+    expect(onlyTable(blocks).borderWidth).toBe(0);
+  });
+});
+
+describe("processTable — tables the data-table rules keep on the layout path", () => {
+  it("gives a 1×3 footer link row one section with 3 columns", () => {
+    const { blocks, entries } = runTable(
+      `<table><tr>
+        <td><a href="https://x.test/about">About</a></td>
+        <td><a href="https://x.test/contact">Contact</a></td>
+        <td><a href="https://x.test/unsub">Unsubscribe</a></td>
+      </tr></table>`,
+    );
+
+    expect(blocks).toHaveLength(1);
+    const section = blocks[0] as SectionBlock;
+    expect(section.type).toBe("section");
+    expect(section.columns).toBe("3");
+    expect(
+      section.children.map((column) =>
+        column.map((block) =>
+          block.type === "paragraph" ? block.content : block.type,
+        ),
+      ),
+    ).toEqual([
+      ['<p><a href="https://x.test/about">About</a></p>'],
+      ['<p><a href="https://x.test/contact">Contact</a></p>'],
+      ['<p><a href="https://x.test/unsub">Unsubscribe</a></p>'],
+    ]);
+    expect(entries.map((entry) => entry.sourceTag)).toEqual([
+      "td",
+      "td",
+      "td",
+      "tr",
+    ]);
+  });
+
+  it("gives a 3×1 address one section per line", () => {
+    const { blocks } = runTable(
+      `<table><tr><td>Acme Inc.</td></tr><tr><td>1 Main St</td></tr><tr><td>Springfield</td></tr></table>`,
+    );
+
+    expect(blocks.map((block) => block.type)).toEqual([
+      "section",
+      "section",
+      "section",
+    ]);
+    expect(
+      blocks.map((block) => {
+        const section = block as SectionBlock;
+        return [
+          section.columns,
+          section.children[0].map((child) =>
+            child.type === "paragraph" ? child.content : child.type,
+          ),
+        ];
+      }),
+    ).toEqual([
+      ["1", ["<p>Acme Inc.</p>"]],
+      ["1", ["<p>1 Main St</p>"]],
+      ["1", ["<p>Springfield</p>"]],
+    ]);
+  });
+
+  it("flattens a 1×5 text row into one column with the column-limit warning", () => {
+    const { blocks, warnings } = runTable(
+      `<table><tr><td>A</td><td>B</td><td>C</td><td>D</td><td>E</td></tr></table>`,
+    );
+
+    expect(blocks).toHaveLength(1);
+    const section = blocks[0] as SectionBlock;
+    expect(section.columns).toBe("1");
+    expect(
+      section.children[0].map((block) =>
+        block.type === "paragraph" ? block.content : block.type,
+      ),
+    ).toEqual(["<p>A</p>", "<p>B</p>", "<p>C</p>", "<p>D</p>", "<p>E</p>"]);
+    expect(warnings).toEqual([
+      "Row with 5 columns was flattened to a single column. Templatical supports up to four columns per section.",
+    ]);
+  });
+
+  it("splits a product grid with images into sections and keeps the images", () => {
+    const { blocks } = runTable(
+      `<table>
+        <tr><td><img src="https://x.test/w.png" alt="Widget" width="100"></td><td>Widget</td></tr>
+        <tr><td><img src="https://x.test/g.png" alt="Gadget" width="100"></td><td>Gadget</td></tr>
+      </table>`,
+    );
+
+    expect(blocks.map((block) => block.type)).toEqual(["section", "section"]);
+    expect(
+      blocks.map((block) => {
+        const section = block as SectionBlock;
+        const image = section.children[0][0];
+        return [
+          section.columns,
+          image.type === "image" ? image.src : image.type,
+          section.children[1].map((child) => child.type),
+        ];
+      }),
+    ).toEqual([
+      ["2", "https://x.test/w.png", ["paragraph"]],
+      ["2", "https://x.test/g.png", ["paragraph"]],
+    ]);
+  });
+
+  it("keeps a 2×2 table with a button-styled link on the layout path", () => {
+    const { blocks } = runTable(
+      `<table>
+        <tr><td>Widget</td><td><a href="https://x.test/buy" style="background-color: #ff0000; padding: 8px">Buy</a></td></tr>
+        <tr><td>Gadget</td><td>$9</td></tr>
+      </table>`,
+    );
+
+    expect(blocks.map((block) => block.type)).toEqual(["section", "section"]);
+    const first = blocks[0] as SectionBlock;
+    expect(first.children[1].map((block) => block.type)).toEqual(["button"]);
+  });
+
+  it("keeps a 2×2 table with a spacer row on the layout path", () => {
+    const { blocks } = runTable(
+      `<table>
+        <tr><td>Widget</td><td>$4</td></tr>
+        <tr><td height="20">&nbsp;</td><td height="20">&nbsp;</td></tr>
+        <tr><td>Gadget</td><td>$9</td></tr>
+      </table>`,
+    );
+
+    expect(blocks.map((block) => block.type)).toEqual([
+      "section",
+      "section",
+      "section",
+    ]);
+  });
+
+  it("keeps a table whose rows differ in width on the layout path", () => {
+    const { blocks } = runTable(
+      `<table><tr><td>Logo</td><td>Menu</td></tr><tr><td><p>Copy.</p></td></tr></table>`,
+    );
+
+    expect(blocks.map((block) => block.type)).toEqual(["section", "section"]);
+    expect((blocks[0] as SectionBlock).columns).toBe("2");
+    expect((blocks[1] as SectionBlock).columns).toBe("1");
+  });
+
+  it("keeps a 2×2 table whose cell holds a heading on the layout path", () => {
+    const { blocks } = runTable(
+      `<table><tr><td><div><h2>Title</h2></div></td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>`,
+    );
+
+    expect(blocks.map((block) => block.type)).toEqual(["section", "section"]);
+  });
+
+  it("keeps a single <th> cell on the layout path", () => {
+    const { blocks } = runTable(`<table><tr><th>Only</th></tr></table>`);
+
+    expect(blocks.map((block) => block.type)).toEqual(["section"]);
+  });
+});
+
+describe("processTable — presentation role and percentage widths mark layout", () => {
+  const featureCell = (title: string, text: string): string =>
+    `<td width="50%" valign="top" style="padding: 0 20px 24px 40px; font-size: 14px"><strong>${title}</strong><br>${text}</td>`;
+  const featureRows =
+    `<tr>${featureCell("Redesigned Dashboard", "A cleaner workspace.")}${featureCell("Team Collaboration", "Invite your team.")}</tr>` +
+    `<tr>${featureCell("API v3", "New endpoints.")}${featureCell("Advanced Analytics", "Track opens.")}</tr>`;
+
+  const featureParagraph = (title: string, text: string): string[] => [
+    `<p><span style="font-size: 14px"><strong>${title}</strong><br>${text}</span></p>`,
+  ];
+  const FEATURE_SECTIONS = [
+    [
+      "2",
+      [
+        featureParagraph("Redesigned Dashboard", "A cleaner workspace."),
+        featureParagraph("Team Collaboration", "Invite your team."),
+      ],
+    ],
+    [
+      "2",
+      [
+        featureParagraph("API v3", "New endpoints."),
+        featureParagraph("Advanced Analytics", "Track opens."),
+      ],
+    ],
+  ];
+
+  /** Each section's columns, with each column's paragraph contents. */
+  function sectionText(blocks: Block[]): [string, string[][]][] {
+    return blocks.map((block) => {
+      if (block.type !== "section") return [block.type, []];
+      return [
+        block.columns,
+        block.children.map((column) =>
+          column.map((child) =>
+            child.type === "paragraph" ? child.content : child.type,
+          ),
+        ),
+      ];
+    });
+  }
+
+  it("gives a 2×2 role=presentation grid of 50% cells one 2-column section per row", () => {
+    const { blocks } = runTable(
+      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${featureRows}</table>`,
+    );
+
+    expect(sectionText(blocks)).toEqual(FEATURE_SECTIONS);
+  });
+
+  it("keeps a 2×2 grid of 50% cells without a role on the layout path", () => {
+    const { blocks } = runTable(`<table>${featureRows}</table>`);
+
+    expect(sectionText(blocks)).toEqual(FEATURE_SECTIONS);
+  });
+
+  it("keeps a 2×2 grid whose cells state a CSS percentage width on the layout path", () => {
+    const { blocks } = runTable(
+      `<table><tr><td style="width: 50%">a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>`,
+    );
+
+    expect(sectionText(blocks)).toEqual([
+      ["2", [["<p>a</p>"], ["<p>b</p>"]]],
+      ["2", [["<p>c</p>"], ["<p>d</p>"]]],
+    ]);
+  });
+
+  it("keeps a 2×2 grid whose cell states a CSS percentage width with !important on the layout path", () => {
+    const { blocks } = runTable(
+      `<table><tr><td style="width: 50% !important">a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>`,
+    );
+
+    expect(sectionText(blocks)).toEqual([
+      ["2", [["<p>a</p>"], ["<p>b</p>"]]],
+      ["2", [["<p>c</p>"], ["<p>d</p>"]]],
+    ]);
+  });
+
+  it.each(["presentation", "none", " Presentation "])(
+    "keeps a 2×2 role=%s table with no widths on the layout path",
+    (role) => {
+      const { blocks } = runTable(
+        `<table role="${role}"><tr><td>a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>`,
+      );
+
+      expect(sectionText(blocks)).toEqual([
+        ["2", [["<p>a</p>"], ["<p>b</p>"]]],
+        ["2", [["<p>c</p>"], ["<p>d</p>"]]],
+      ]);
+    },
+  );
+
+  it("keeps a role=presentation table with a <th> row as a table block", () => {
+    const { blocks } = runTable(
+      `<table role="presentation"><tr><th>Plan</th><th>Price</th></tr><tr><td width="50%">Pro</td><td width="50%">$9</td></tr></table>`,
+    );
+
+    const table = onlyTable(blocks);
+    expect(table.hasHeaderRow).toBe(true);
+    expect(cellContents(table)).toEqual([
+      ["<p>Plan</p>", "<p>Price</p>"],
+      ["<p>Pro</p>", "<p>$9</p>"],
+    ]);
+  });
+
+  it("keeps an unmarked 2×2 table with no role or percentage width as a table block", () => {
+    const { blocks } = runTable(
+      `<table><tr><td width="200">a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>`,
+    );
+
+    const table = onlyTable(blocks);
+    expect(table.hasHeaderRow).toBe(false);
+    expect(cellContents(table)).toEqual([
+      ["<p>a</p>", "<p>b</p>"],
+      ["<p>c</p>", "<p>d</p>"],
+    ]);
   });
 });
 
@@ -1244,15 +1978,15 @@ describe("processTable — the section a row produces is in the report", () => {
     expect("note" in sectionEntries[0]).toBe(false);
   });
 
-  it("a data table preserved as HTML produces no section entry", () => {
-    // The fallback replaces the whole table with one html block, so there is
-    // no section to account for.
+  it("a data table produces no section entry", () => {
+    // The whole table becomes one table block, so there is no section to
+    // account for.
     const { entries } = runTable(
       "<table><tr><td>Name</td><td>Age</td></tr><tr><td>Ada</td><td>30</td></tr></table>",
     );
 
     expect(entries).toHaveLength(1);
-    expect(entries[0].templaticalBlockType).toBe("html");
+    expect(entries[0].templaticalBlockType).toBe("table");
     expect(
       entries.filter((entry) => entry.templaticalBlockType === "section"),
     ).toEqual([]);
@@ -1935,8 +2669,8 @@ describe("processTable — a row of blank cells around one is a centring device"
   });
 
   it("leaves a row of nothing but blank cells alone", () => {
-    // The content row is what makes this a layout table at all: a table whose
-    // cells hold only `&nbsp;` is a data table and never reaches a section.
+    // The spacer row and the narrower content row make this a layout table,
+    // not a data table.
     const { blocks } = runTable(
       '<table role="presentation">' +
         '<tr><td height="20">&nbsp;</td><td height="20">&nbsp;</td></tr>' +
@@ -3352,5 +4086,154 @@ describe("processTable — a section's background image is the nearest image", (
       repeat: false,
     });
     expect(sectionEntries(entries)).toEqual([CONVERTED]);
+  });
+});
+
+describe("processTable — a data table keeps the wrapper it was reached through", () => {
+  const dataTable =
+    '<table width="560" cellpadding="8">' +
+    '<tr><td width="280"><p>Order</p></td><td width="280"><p>#1234</p></td></tr>' +
+    "<tr><td><p>Total</p></td><td><p><b>$40</b></p></td></tr>" +
+    "</table>";
+  const dataCells = [
+    ["<p>Order</p>", "<p>#1234</p>"],
+    ["<p>Total</p>", "<p><b>$40</b></p>"],
+  ];
+  const zero = { top: 0, right: 0, bottom: 0, left: 0 };
+  const wrapperSectionEntry: ImportReportEntry = {
+    sourceTag: "td",
+    templaticalBlockType: "section",
+    status: "converted",
+  };
+
+  function onlySectionTable(blocks: Block[]): {
+    section: SectionBlock;
+    table: TableBlock;
+  } {
+    expect(blocks.map((block) => block.type)).toEqual(["section"]);
+    const section = blocks[0] as SectionBlock;
+    expect(section.columns).toBe("1");
+    expect(section.children.map((column) => column.map((b) => b.type))).toEqual(
+      [["table"]],
+    );
+    return { section, table: section.children[0][0] as TableBlock };
+  }
+
+  it("puts a data table inside a coloured 100% band in a section the band paints", () => {
+    const { content, report } = convertHtmlTemplate(
+      `<html><body><table width="100%" bgcolor="#eeeeee"><tr><td align="center">${dataTable}</td></tr></table></body></html>`,
+    );
+
+    const { section, table } = onlySectionTable(content.blocks);
+    expect(section.wrapper).toEqual({
+      backgroundColor: "#eeeeee",
+      fullWidth: true,
+    });
+    expect(section.styles).toEqual({ padding: zero });
+    expect(section.backgroundImage).toBeUndefined();
+    expect(table.cellFormat).toBe("html");
+    expect(table.cellPadding).toBe(8);
+    expect(table.styles).toEqual({ padding: zero });
+    expect(cellContents(table)).toEqual(dataCells);
+    expect(report.entries).toEqual([TABLE_ENTRY, wrapperSectionEntry]);
+  });
+
+  it("puts a data table inside a padded, filled card cell in a section with the card's fill and padding", () => {
+    const { content, report } = convertHtmlTemplate(
+      '<html><body><table width="100%"><tr><td>' +
+        '<table width="600" align="center"><tr>' +
+        `<td bgcolor="#ffeecc" style="padding:20px">${dataTable}</td>` +
+        "</tr></table></td></tr></table></body></html>",
+    );
+
+    const { section, table } = onlySectionTable(content.blocks);
+    expect(section.styles).toEqual({
+      padding: { top: 20, right: 20, bottom: 20, left: 20 },
+      backgroundColor: "#ffeecc",
+    });
+    expect(section.wrapper).toBeUndefined();
+    expect(table.styles).toEqual({ padding: zero });
+    expect(cellContents(table)).toEqual(dataCells);
+    expect(report.entries).toEqual([TABLE_ENTRY, wrapperSectionEntry]);
+  });
+
+  it("adds up the padding of each wrapper cell around the data table", () => {
+    const { blocks, entries } = runTable(
+      '<table><tr><td style="padding:10px 4px">' +
+        `<table><tr><td style="padding:6px">${dataTable}</td></tr></table>` +
+        "</td></tr></table>",
+    );
+
+    const { section } = onlySectionTable(blocks);
+    expect(section.styles).toEqual({
+      padding: { top: 16, right: 10, bottom: 16, left: 10 },
+    });
+    expect(entries).toEqual([TABLE_ENTRY, wrapperSectionEntry]);
+  });
+
+  it("gives the section a wrapper cell's background image", () => {
+    const { blocks, entries } = runTable(
+      '<table><tr><td background="https://cdn.test/tile.gif">' +
+        `${dataTable}</td></tr></table>`,
+    );
+
+    const { section } = onlySectionTable(blocks);
+    expect(section.backgroundImage).toEqual({
+      url: "https://cdn.test/tile.gif",
+      size: "auto",
+      position: { x: "left", y: "top" },
+      repeat: true,
+    });
+    expect(section.styles).toEqual({ padding: zero });
+    expect(entries).toEqual([TABLE_ENTRY, wrapperSectionEntry]);
+  });
+
+  it("leaves a data table bare when its wrapper paints and pads nothing", () => {
+    const { blocks, entries } = runTable(
+      `<table><tr><td>${dataTable}</td></tr></table>`,
+    );
+
+    const table = onlyTable(blocks);
+    expect(cellContents(table)).toEqual(dataCells);
+    expect(table.styles).toEqual({ padding: zero });
+    expect(entries).toEqual([TABLE_ENTRY]);
+  });
+
+  it("flattened into a column, gives the table block the wrapper's fill and padding", () => {
+    const { blocks, entries } = runTable(
+      '<table><tr><td style="padding:10px">' +
+        `<table bgcolor="#ddeeff"><tr><td>${dataTable}</td></tr></table>` +
+        "</td></tr></table>",
+      true,
+    );
+
+    const table = onlyTable(blocks);
+    expect(table.styles).toEqual({
+      padding: { top: 10, right: 10, bottom: 10, left: 10 },
+      backgroundColor: "#ddeeff",
+    });
+    expect(cellContents(table)).toEqual(dataCells);
+    expect(entries).toEqual([TABLE_ENTRY]);
+  });
+
+  it("flattened into a column, notes a wrapper fill the table's own fill hides and a wrapper image", () => {
+    const { blocks, entries } = runTable(
+      '<table bgcolor="#ddeeff"><tr><td background="https://cdn.test/tile.gif">' +
+        dataTable.replace("<table ", '<table bgcolor="#ffffff" ') +
+        "</td></tr></table>",
+      true,
+    );
+
+    const table = onlyTable(blocks);
+    expect(table.styles).toEqual({ padding: zero, backgroundColor: "#ffffff" });
+    expect(entries).toEqual([
+      {
+        ...TABLE_ENTRY,
+        status: "approximated",
+        note:
+          "The background #ddeeff around the table was dropped. The table keeps its own background #ffffff. " +
+          "The background image around the table was dropped. A block inside a column has no background image.",
+      },
+    ]);
   });
 });

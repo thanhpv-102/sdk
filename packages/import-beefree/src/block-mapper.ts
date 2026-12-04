@@ -3510,10 +3510,11 @@ function convertTable(
   const style = table.style ?? {};
   const computed = table.computedStyle ?? {};
 
-  // Templatical table cells are a plain-text field (the editor stores the
-  // cell's innerText), so strip any HTML a Beefree cell carried the same way
-  // button labels are stripped. If a strip actually removed markup, the cell
-  // lost formatting or a link URL, so the conversion is an approximation.
+  // The table is created without `cellFormat`, so it stays a legacy
+  // plain-text table whose cells the renderer escapes. Strip any HTML a
+  // Beefree cell carried the same way button labels are stripped. If a strip
+  // actually removed markup, the cell lost formatting or a link URL, so the
+  // conversion is an approximation.
   let cellHtmlStripped = false;
   const toRow = (row: BeeFreeeTableRow): TableRowData => ({
     id: generateId(),

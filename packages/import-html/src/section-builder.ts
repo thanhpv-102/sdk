@@ -2,9 +2,13 @@ import type { CheerioAPI, Cheerio } from "cheerio";
 import { isTag } from "domhandler";
 import type { Element } from "domhandler";
 import {
+  buildTableGrid,
+  canonicalFontStack,
   createSectionBlock,
   createButtonBlock,
   createSpacerBlock,
+  createTableBlock,
+  generateId,
   sectionColumnPercents,
 } from "@templatical/types";
 import type {
@@ -12,16 +16,18 @@ import type {
   Block,
   ColumnLayout,
   SpacingValue,
+  TableBlock,
+  TableRowData,
 } from "@templatical/types";
 import {
   columnDivsOf,
   convertElement,
-  convertHtmlFallback,
   isBlankCell,
   isButtonCell,
   isInlineContent,
   isSpacerCell,
   isTableContainer,
+  looksLikeButton,
   readButtonLineHeight,
   skippedElementEntry,
   walkContentNodes,
@@ -30,6 +36,7 @@ import { readColumnWidth, resolveColumnRatio } from "./column-ratio";
 import type { ColumnRatio, ColumnWidth } from "./column-ratio";
 import {
   backgroundShorthandColor,
+  parseBorderSide,
   parseColor,
   parseLegacyColor,
   parsePxValue,
@@ -39,6 +46,7 @@ import {
   readPaddingFromStyles,
 } from "./style-parser";
 import type { ReadBackgroundImage } from "./style-parser";
+import { readTableCell, tableCellNotes } from "./table-cells";
 import type { ImportReportEntry } from "./types";
 
 function emptyPadding() {
@@ -291,46 +299,572 @@ function getDirectCells(
   return cells;
 }
 
-function isLayoutTable($table: Cheerio<Element>): boolean {
-  // A table is "layout" if any descendant carries content email blocks rely on,
-  // OR if any cell contains a non-text element (custom tags, semantic blocks,
-  // etc. — those should be preserved as html-fallback at the element level
-  // rather than collapsing the entire table into one html block).
-  // A bare data table (cells contain only text) is preserved as HTML.
+/** The elements a data-table cell may hold besides `isInlineContent`'s. */
+const DATA_CELL_TAGS = new Set([
+  "a",
+  "span",
+  "font",
+  "s",
+  "p",
+  "ul",
+  "ol",
+  "li",
+  "div",
+]);
+
+/**
+ * Whether everything below `el` is content a table cell holds: text, the
+ * inline formatting tags, links, spans, `<font>`, paragraphs, lists, and
+ * `<div>`s that hold only those. An image or a nested table fails it.
+ *
+ * Stops at the first element outside that set, so a cell whose content
+ * starts with a nested table costs one step, which keeps the check linear
+ * over a stack of nested layout tables.
+ */
+function holdsInlineOnly(el: Element): boolean {
+  return el.children.every((node) => {
+    if (!isTag(node)) return true;
+    if (
+      !isInlineContent(node) &&
+      !DATA_CELL_TAGS.has(node.tagName.toLowerCase())
+    )
+      return false;
+    return holdsInlineOnly(node);
+  });
+}
+
+/** A table's rows that hold cells, each with its `<td>`/`<th>` cells. */
+interface DataRow {
+  $row: Cheerio<Element>;
+  cells: Cheerio<Element>[];
+}
+
+function dataRowsOf($table: Cheerio<Element>, $: CheerioAPI): DataRow[] {
+  return getDirectRows($table, $)
+    .map(($row) => ({ $row, cells: getDirectCells($row, $) }))
+    .filter((row) => row.cells.length > 0);
+}
+
+/** A `colspan` or `rowspan` attribute as an integer, or 1. */
+function spanAttr($cell: Cheerio<Element>, name: string): number {
+  const n = Number.parseInt($cell.attr(name) ?? "", 10);
+  return Number.isInteger(n) && n > 1 ? n : 1;
+}
+
+/**
+ * Whether a cell states its width as a percentage, by attribute or CSS. A
+ * CSS `!important` marker is ignored.
+ */
+function hasPercentWidth($cell: Cheerio<Element>): boolean {
+  if ($cell.attr("width")?.trim().endsWith("%")) return true;
+  const width = getStyles($cell)["width"]?.replace(/!important\s*$/i, "");
+  return width?.trim().endsWith("%") ?? false;
+}
+
+/**
+ * Whether a table holds data rather than layout, and so becomes a table
+ * block.
+ *
+ * Every cell holds only inline content (`holdsInlineOnly`), no link is
+ * styled as a button (`looksLikeButton`), and the table states that it is a
+ * grid. A `<th>`, `<thead>`, `<caption>`, `scope` attribute, or a `colspan`
+ * or `rowspan` greater than 1 states it outright. Without one of those
+ * markers, the table is layout when it has `role="presentation"` or
+ * `role="none"`, or when any cell states a percentage width (a `width`
+ * attribute or CSS `width` ending in `%`): that is how responsive columns
+ * are built. Otherwise it must be at least 2 rows by 2 columns, every row
+ * must be as wide as the grid, and no row may consist only of spacer or
+ * blank cells: a ragged grid or a spacer row is how layout tables are built.
+ * A table with one cell is a padding or background wrapper, never data. A
+ * single row or a single column without a marker is layout: a footer link
+ * row or an address split into lines. A marked table is data whatever its
+ * `role` or cell widths: some authors set `role="presentation"` on an
+ * `mj-table` or on a data table.
+ */
+export function isDataTable($table: Cheerio<Element>, $: CheerioAPI): boolean {
   if (!$table[0]) return false;
-  const contentTags = new Set([
-    "img",
-    "a",
-    "h1",
-    "h2",
-    "h3",
-    "h4",
-    "h5",
-    "h6",
-    "table",
-    "hr",
-    "p",
-    "div",
-    "span",
-    "ul",
-    "ol",
-    "li",
-    "blockquote",
-    "video",
-    "iframe",
-  ]);
-  const stack = [...$table[0].children].reverse();
-  while (stack.length > 0) {
-    const node = stack.pop()!;
-    if (!isTag(node)) continue;
-    const tag = node.name.toLowerCase();
-    if (contentTags.has(tag)) return true;
-    if ((tag === "td" || tag === "th") && node.children.some(isTag))
-      return true;
-    for (let i = node.children.length - 1; i >= 0; i--)
-      stack.push(node.children[i]);
+  const rows = dataRowsOf($table, $);
+  const cells = rows.flatMap((row) => row.cells);
+  if (cells.length < 2) return false;
+
+  const marked =
+    $table.children("thead, caption").length > 0 ||
+    cells.some(
+      ($cell) =>
+        $cell.is("th") ||
+        $cell.attr("scope") !== undefined ||
+        spanAttr($cell, "colspan") > 1 ||
+        spanAttr($cell, "rowspan") > 1,
+    );
+  if (!marked) {
+    const role = $table.attr("role")?.trim().toLowerCase();
+    if (role === "presentation" || role === "none") return false;
+    if (cells.some(hasPercentWidth)) return false;
+    const grid = buildTableGrid({
+      rows: rows.map((row) => ({
+        id: "",
+        cells: row.cells.map(() => ({ id: "", content: "" })),
+      })),
+    });
+    if (grid.rowCount < 2 || grid.columnCount < 2) return false;
+    if (grid.slots.some((row) => row.some((slot) => slot === null)))
+      return false;
   }
-  return false;
+
+  // The content checks run before anything reads a cell's text, so a cell
+  // holding a nested table stops the check in one step.
+  const captions = $table.children("caption").toArray();
+  if (!cells.every(($cell) => holdsInlineOnly($cell[0]))) return false;
+  if (!captions.every(holdsInlineOnly)) return false;
+  if (
+    !marked &&
+    rows.some((row) =>
+      // A spacer cell (`isSpacerCell`) is blank too, so this covers both.
+      row.cells.every(($cell) => isBlankCell($cell)),
+    )
+  )
+    return false;
+  return !$table
+    .find("a")
+    .toArray()
+    .some((anchor) =>
+      looksLikeButton(parseStyleAttribute($(anchor).attr("style"))),
+    );
+}
+
+/**
+ * One cell's reading of a table-wide field: `undefined` when the cell states
+ * nothing for it, `null` when it states a value the field can't hold.
+ */
+type CellRead<T> = T | null | undefined;
+
+/**
+ * The value every cell gives, or `mixed` when a cell states a value and the
+ * cells don't all give the same one. Nothing stated is neither.
+ */
+function settle<T>(values: CellRead<T>[]): { value?: T; mixed: boolean } {
+  if (values.every((value) => value === undefined)) return { mixed: false };
+  const first = values[0];
+  if (
+    first !== undefined &&
+    first !== null &&
+    values.every((value) => value === first)
+  )
+    return { value: first, mixed: false };
+  return { mixed: true };
+}
+
+const BORDER_PROPERTY =
+  /^border(?:-(top|right|bottom|left))?(?:-(?:width|style|color))?$/;
+
+/**
+ * A `<table border>` attribute as a width in px: a non-negative integer, or
+ * 0 when the attribute is missing or unreadable, as HTML draws no border by
+ * default.
+ */
+function tableBorderAttr($table: Cheerio<Element>): number {
+  const value = $table.attr("border")?.trim() ?? "";
+  if (!/^\d+(?:px)?$/i.test(value)) return 0;
+  return Number.parseInt(value, 10);
+}
+
+/**
+ * A cell's border, from `border` and `border-width`/`-style`/`-color`. A
+ * cell that states none takes `tableWidth`, the `<table border>` width, and
+ * the default color. A border on one side only is a value the table-wide
+ * border can't hold.
+ */
+function cellBorder(
+  styles: Record<string, string>,
+  tableWidth: number,
+): {
+  width: CellRead<number>;
+  color: CellRead<string>;
+} {
+  const sides = Object.keys(styles)
+    .map((name) => BORDER_PROPERTY.exec(name))
+    .filter((match) => match !== null);
+  if (sides.length === 0) return { width: tableWidth, color: undefined };
+  if (sides.some((match) => match[1] !== undefined))
+    return { width: null, color: null };
+  const border = parseBorderSide(styles.border, {
+    width: styles["border-width"],
+    style: styles["border-style"],
+    color: styles["border-color"],
+  });
+  return border.drawn
+    ? { width: border.width, color: border.color }
+    : { width: 0, color: undefined };
+}
+
+/** A cell's padding when it states one, as a single px value or `null`. */
+function cellPadding($cell: Cheerio<Element>): CellRead<number> {
+  const styles = getStyles($cell);
+  const stated =
+    Object.keys(styles).some((name) => /^padding(?:-|$)/.test(name)) ||
+    $cell.closest("table").attr("cellpadding") !== undefined;
+  if (!stated) return undefined;
+  const { top, right, bottom, left } = readHostPadding($cell);
+  return top === right && top === bottom && top === left ? top : null;
+}
+
+function cellFontSize(value: string | undefined): CellRead<number> {
+  if (value === undefined) return undefined;
+  const px = parsePxValue(value);
+  return px > 0 ? px : null;
+}
+
+function cellAlign(
+  value: string | undefined,
+): CellRead<TableBlock["textAlign"]> {
+  if (value === undefined) return undefined;
+  const align = value.trim().toLowerCase();
+  return align === "left" || align === "center" || align === "right"
+    ? align
+    : null;
+}
+
+/**
+ * The table-wide styles a data table's cells agree on, and a note naming
+ * what the block couldn't keep.
+ *
+ * Read from each cell's inline style and attributes: the border width and
+ * color (`border` and its longhands, else the `<table border>` width, else
+ * no border), the padding (the cell's own, else the table's `cellpadding`),
+ * the header cells' background (the cell's fill, else the header row's), and
+ * the font size, font family, text color and alignment (the cell's own, else
+ * the `<table>`'s; a cell's alignment is its `text-align`, else its `align`,
+ * else the `<table>`'s `text-align`). A field is set
+ * only when every cell gives the same value; when some cell states a
+ * different one, the factory default stands and the field is named in the
+ * note. Body cells and rows have no background a table block can hold, and
+ * neither do background images, so either one adds a note too. So does a
+ * `<th>` outside the header row, which loses its bold, and a cell's own
+ * `font-weight`, which the block doesn't keep.
+ */
+function readDataTableStyles(
+  $table: Cheerio<Element>,
+  rows: DataRow[],
+  hasHeaderRow: boolean,
+): {
+  styles: Partial<
+    Pick<
+      TableBlock,
+      | "borderColor"
+      | "borderWidth"
+      | "cellPadding"
+      | "headerBackgroundColor"
+      | "fontSize"
+      | "fontFamily"
+      | "color"
+      | "textAlign"
+    >
+  >;
+  notes: string[];
+} {
+  const tableStyles = getStyles($table);
+  const cells = rows.flatMap((row) => row.cells);
+  const cellStyles = cells.map(getStyles);
+  const tableBorder = tableBorderAttr($table);
+  const borders = cellStyles.map((styles) => cellBorder(styles, tableBorder));
+
+  const borderWidth = settle(borders.map((border) => border.width));
+  const borderColor = settle(borders.map((border) => border.color));
+  const padding = settle(cells.map(cellPadding));
+  const headerFill = settle(
+    hasHeaderRow
+      ? rows[0].cells.map(
+          ($cell) => fillOf($cell) || fillOf(rows[0].$row) || undefined,
+        )
+      : [],
+  );
+  const fontSize = settle(
+    cellStyles.map((styles) =>
+      cellFontSize(styles["font-size"] ?? tableStyles["font-size"]),
+    ),
+  );
+  const fontFamily = settle(
+    cellStyles.map((styles) => {
+      const value = styles["font-family"] ?? tableStyles["font-family"];
+      return value === undefined
+        ? undefined
+        : canonicalFontStack(value) || null;
+    }),
+  );
+  const color = settle(
+    cellStyles.map((styles) => {
+      const value = styles.color ?? tableStyles.color;
+      return value === undefined ? undefined : parseColor(value) || null;
+    }),
+  );
+  // `<table align>` positions the table, not its cell text, so only the
+  // table's CSS `text-align` (which inherits) is a fallback.
+  const tableAlign = tableStyles["text-align"];
+  const textAlign = settle(
+    cells.map(($cell, index) =>
+      cellAlign(
+        cellStyles[index]["text-align"] ?? $cell.attr("align") ?? tableAlign,
+      ),
+    ),
+  );
+
+  const mixed = [
+    ["border", borderWidth.mixed || borderColor.mixed],
+    ["padding", padding.mixed],
+    ["header background-color", headerFill.mixed],
+    ["font-size", fontSize.mixed],
+    ["font-family", fontFamily.mixed],
+    ["color", color.mixed],
+    ["text-align", textAlign.mixed],
+  ]
+    .filter(([, isMixed]) => isMixed)
+    .map(([field]) => field);
+
+  const bodyRows = hasHeaderRow ? rows.slice(1) : rows;
+  const bodyFill = bodyRows.some(
+    (row) =>
+      fillOf(row.$row) !== "" ||
+      row.cells.some(($cell) => fillOf($cell) !== ""),
+  );
+  const image = [
+    $table,
+    ...rows.flatMap((row) => [row.$row, ...row.cells]),
+  ].some(($el) => imageOf($el, undefined) !== null);
+
+  const strayHeader = rows.some(
+    (row, index) =>
+      (index > 0 || !hasHeaderRow) && row.cells.some(($cell) => $cell.is("th")),
+  );
+  const fontWeight = cellStyles.some(
+    (styles) => styles["font-weight"] !== undefined,
+  );
+
+  const notes: string[] = [];
+  if (mixed.length > 0) {
+    notes.push(
+      `Cell styles a table block holds once for the whole table differ between cells and were not kept: ${mixed.join(", ")}.`,
+    );
+  }
+  if (bodyFill) {
+    notes.push(
+      "A table block has no per-cell background, so the cell background colors were not kept.",
+    );
+  }
+  if (image) {
+    notes.push(
+      "A table block has no background image, so the table's background images were not kept.",
+    );
+  }
+  if (strayHeader) {
+    notes.push("Header cells outside the header row lose their bold styling.");
+  }
+  if (fontWeight) {
+    notes.push("Per-cell font weights were not kept.");
+  }
+
+  return {
+    styles: {
+      ...(borderWidth.value !== undefined
+        ? { borderWidth: borderWidth.value }
+        : {}),
+      ...(borderColor.value !== undefined
+        ? { borderColor: borderColor.value }
+        : {}),
+      ...(padding.value !== undefined ? { cellPadding: padding.value } : {}),
+      ...(headerFill.value !== undefined
+        ? { headerBackgroundColor: headerFill.value }
+        : {}),
+      ...(fontSize.value !== undefined ? { fontSize: fontSize.value } : {}),
+      ...(fontFamily.value !== undefined
+        ? { fontFamily: fontFamily.value }
+        : {}),
+      ...(color.value !== undefined ? { color: color.value } : {}),
+      ...(textAlign.value !== undefined ? { textAlign: textAlign.value } : {}),
+    },
+    notes,
+  };
+}
+
+/**
+ * A table `isDataTable` accepts, as a table block with `cellFormat: "html"`
+ * and its report entry.
+ *
+ * Each cell keeps its normalized HTML (`readTableCell`) and its spans, cut
+ * to the grid the cells fill, so a rowspan past the last row is dropped.
+ * Row 0 is the header row when it sits in `<thead>` or every cell in it is a
+ * `<th>`. The table's own fill is the block's background. A caption, markup
+ * a cell can't hold, and styles the block can't keep each add a note, and
+ * any note makes the entry `approximated`.
+ */
+function convertDataTable(
+  $table: Cheerio<Element>,
+  $: CheerioAPI,
+): { block: TableBlock; entry: ImportReportEntry } {
+  const rows = dataRowsOf($table, $);
+  let unwrapped = false;
+  let droppedImage = false;
+  const tableRows: TableRowData[] = rows.map((row) => ({
+    id: generateId(),
+    cells: row.cells.map(($cell) => {
+      const read = readTableCell($, $cell[0]);
+      unwrapped ||= read.lossy;
+      droppedImage ||= read.droppedImage === true;
+      return read.cell;
+    }),
+  }));
+  for (const placed of buildTableGrid({ rows: tableRows }).cells) {
+    const cell = tableRows[placed.rowIndex].cells[placed.cellIndex];
+    if (placed.colspan > 1) cell.colspan = placed.colspan;
+    else delete cell.colspan;
+    if (placed.rowspan > 1) cell.rowspan = placed.rowspan;
+    else delete cell.rowspan;
+  }
+
+  const hasHeaderRow =
+    rows[0].$row.parent().is("thead") ||
+    rows[0].cells.every(($cell) => $cell.is("th"));
+  const { styles, notes: styleNotes } = readDataTableStyles(
+    $table,
+    rows,
+    hasHeaderRow,
+  );
+  const fill = fillOf($table);
+
+  const captionNotes = $table
+    .children("caption")
+    .toArray()
+    .map((caption) =>
+      $(caption)
+        .text()
+        .replace(/[\s\u00a0]+/g, " ")
+        .trim(),
+    )
+    .filter((text) => text !== "")
+    .map((text) => `The table caption "${text}" was dropped.`);
+  const notes = [
+    ...captionNotes,
+    ...tableCellNotes({ unwrapped, droppedImage }),
+    ...styleNotes,
+  ];
+
+  const block = createTableBlock({
+    rows: tableRows,
+    cellFormat: "html",
+    hasHeaderRow,
+    ...styles,
+    styles: {
+      padding: emptyPadding(),
+      ...(fill ? { backgroundColor: fill } : {}),
+    },
+  });
+  return {
+    block,
+    entry: {
+      sourceTag: "table",
+      templaticalBlockType: "table",
+      status: notes.length > 0 ? "approximated" : "converted",
+      ...(notes.length > 0 ? { note: notes.join(" ") } : {}),
+    },
+  };
+}
+
+/**
+ * The wrapper cells a table was reached through, beyond their fill and
+ * image: the padding they add up to, and whether a full-width band paints
+ * the sections the table produces.
+ */
+export interface EnclosingWrapper {
+  padding: SpacingValue;
+  band: boolean;
+}
+
+function hasPadding(padding: SpacingValue): boolean {
+  return Boolean(
+    padding.top || padding.right || padding.bottom || padding.left,
+  );
+}
+
+function addPadding(a: SpacingValue, b: SpacingValue): SpacingValue {
+  return {
+    top: a.top + b.top,
+    right: a.right + b.right,
+    bottom: a.bottom + b.bottom,
+    left: a.left + b.left,
+  };
+}
+
+/**
+ * A data table's block in the wrappers it was reached through.
+ *
+ * Where the table's blocks become sections, a fill, an image, padding or a
+ * band around it puts the block in a one-column section that carries them,
+ * as a layout row's section would, and the section has its own report
+ * entry. With none of them the block stays bare.
+ *
+ * Flattened into a column, the wrapper padding already insets the block
+ * (the packaging walk applies it), and the wrapper fill becomes the block's
+ * background when the table paints none of its own. A fill the block can't
+ * take and an image a column can't hold are dropped with a note on the
+ * table's entry.
+ */
+function placeDataTable(
+  block: TableBlock,
+  tableEntry: ImportReportEntry,
+  entries: ImportReportEntry[],
+  flattenInline: boolean,
+  enclosingFill: string,
+  enclosingImage: CarriedImage | null,
+  enclosingWrapper: EnclosingWrapper | null,
+): Block {
+  if (flattenInline) {
+    const notes: string[] = [];
+    if (enclosingFill) {
+      if (!block.styles.backgroundColor) {
+        block.styles = { ...block.styles, backgroundColor: enclosingFill };
+      } else if (block.styles.backgroundColor !== enclosingFill) {
+        notes.push(
+          `The background ${enclosingFill} around the table was dropped. The table keeps its own background ${block.styles.backgroundColor}.`,
+        );
+      }
+    }
+    if (enclosingImage) {
+      notes.push(
+        "The background image around the table was dropped. A block inside a column has no background image.",
+      );
+    }
+    if (notes.length > 0) {
+      tableEntry.status = "approximated";
+      tableEntry.note = [tableEntry.note, ...notes].filter(Boolean).join(" ");
+    }
+    return block;
+  }
+
+  const padding = enclosingWrapper?.padding ?? emptyPadding();
+  if (
+    !enclosingFill &&
+    !enclosingImage &&
+    !hasPadding(padding) &&
+    !enclosingWrapper?.band
+  ) {
+    return block;
+  }
+
+  const imageNotes = enclosingImage ? enclosingImage.read.notes : [];
+  const entry = sectionEntry(1, 1, undefined, imageNotes);
+  entry.sourceTag = "td";
+  entries.push(entry);
+  enclosingImage?.entries.push(entry);
+  return createSectionBlock({
+    columns: "1",
+    children: [[block]],
+    styles: {
+      padding,
+      ...(enclosingFill ? { backgroundColor: enclosingFill } : {}),
+    },
+    ...(enclosingImage
+      ? { backgroundImage: copyImage(enclosingImage.read.image) }
+      : {}),
+  });
 }
 
 function resolveColumnLayout(
@@ -1032,6 +1566,9 @@ function readFullWidthBand(
  * @param enclosingImage - The image of the wrapper cells and tables this
  *   table was reached through, which its sections take when nothing nearer
  *   paints one.
+ * @param enclosingWrapper - The padding of the wrapper cells this table was
+ *   reached through, and whether a band paints its sections. Only a data
+ *   table's section takes it.
  */
 export function processTable(
   $table: Cheerio<Element>,
@@ -1042,15 +1579,22 @@ export function processTable(
   enclosingFill = "",
   room?: number,
   enclosingImage: CarriedImage | null = null,
+  enclosingWrapper: EnclosingWrapper | null = null,
 ): Block[] {
-  if (!isLayoutTable($table)) {
-    entries.push({
-      sourceTag: "table",
-      templaticalBlockType: "html",
-      status: "html-fallback",
-      note: "Data table preserved as HTML block.",
-    });
-    return [convertHtmlFallback($table, $, "Data table preserved as HTML")];
+  if (isDataTable($table, $)) {
+    const { block, entry } = convertDataTable($table, $);
+    entries.push(entry);
+    return [
+      placeDataTable(
+        block,
+        entry,
+        entries,
+        flattenInline,
+        enclosingFill,
+        enclosingImage,
+        enclosingWrapper,
+      ),
+    ];
   }
 
   const rows = getDirectRows($table, $);
@@ -1090,6 +1634,12 @@ export function processTable(
       const band = !flattenInline
         ? readFullWidthBand($table, cells[0], packaging, innerRoom)
         : null;
+      // Where the blocks become sections, the padding goes down with the
+      // descent for a data table's section to take.
+      const innerPadding = addPadding(
+        enclosingWrapper?.padding ?? emptyPadding(),
+        wrapperPadding,
+      );
       const descended: Block[] = [];
       if (band) {
         const before = entries.length;
@@ -1104,6 +1654,7 @@ export function processTable(
               "",
               innerRoom,
               null,
+              { padding: innerPadding, band: true },
             ),
           );
         }
@@ -1170,6 +1721,12 @@ export function processTable(
             carried,
             innerRoom,
             carriedImage,
+            flattenInline
+              ? null
+              : {
+                  padding: innerPadding,
+                  band: enclosingWrapper?.band ?? false,
+                },
           ),
         );
       }
