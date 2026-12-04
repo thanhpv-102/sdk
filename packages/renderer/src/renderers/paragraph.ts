@@ -1,25 +1,16 @@
 import type { ParagraphBlock } from "@templatical/types";
-import {
-  PARAGRAPH_LINE_HEIGHT,
-  fillEmptyParagraphs,
-  isBlankRichText,
-} from "@templatical/types";
+import { PARAGRAPH_LINE_HEIGHT, isBlankRichText } from "@templatical/types";
 import type { RenderContext } from "../render-context";
-import { convertMergeTagsToValues } from "../escape";
 import { toPaddingString } from "../padding";
 import { bgAttr } from "../utils";
 import {
   RICH_TEXT_CSS_CLASS,
-  decodeStyleReferences,
-  resolveInlineFontFamilies,
   richTextGapClass,
   resolveParagraphGap,
 } from "../rich-text";
+import { renderRichTextHtml } from "../rich-text-html";
 import { isHiddenOnAll, getCssClassAttr } from "../visibility";
-import {
-  addOutlookLineHeight,
-  DEFAULT_TEXT_FONT_SIZE,
-} from "../outlook-line-height";
+import { DEFAULT_TEXT_FONT_SIZE } from "../outlook-line-height";
 
 /**
  * Render a paragraph block to MJML markup.
@@ -45,15 +36,10 @@ export function renderParagraph(
   const padding = toPaddingString(block.styles.padding);
   const bgColor = bgAttr(block.styles.backgroundColor, "container");
   // The canvas fills blank lines with the same helper, so the two agree.
-  const content = addOutlookLineHeight(
-    decodeStyleReferences(
-      resolveInlineFontFamilies(
-        fillEmptyParagraphs(convertMergeTagsToValues(html)),
-        (family) => context.resolveFontFamily(family),
-      ),
-    ),
-    { lineHeight: PARAGRAPH_LINE_HEIGHT, fontSizePx: DEFAULT_TEXT_FONT_SIZE },
-  );
+  const content = renderRichTextHtml(html, context, {
+    lineHeight: PARAGRAPH_LINE_HEIGHT,
+    fontSizePx: DEFAULT_TEXT_FONT_SIZE,
+  });
   const cssClassAttr = getCssClassAttr(block, [
     RICH_TEXT_CSS_CLASS,
     richTextGapClass(resolveParagraphGap(block.paragraphSpacing)),

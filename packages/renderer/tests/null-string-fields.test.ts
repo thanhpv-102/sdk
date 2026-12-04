@@ -81,6 +81,11 @@ const table = (): TableBlock => {
   }
   return block;
 };
+const legacyTable = (): TableBlock => {
+  const block = table();
+  delete block.cellFormat;
+  return block;
+};
 const social = (): SocialIconsBlock =>
   createSocialIconsBlock({
     icons: [{ id: 'f', platform: 'facebook', url: 'https://facebook.com/x' }],
@@ -120,7 +125,8 @@ const FIELD_CASES: FieldCase<Block>[] = [
   fieldCase<MenuBlock>({ name: 'menu item url', make: menu, set: (b, v) => { b.items[0].url = v; }, fragment: '<a href="" style=' }),
   fieldCase<TableBlock>({ name: 'table borderColor', make: table, set: (b, v) => { b.borderColor = v; }, fragment: 'px solid ; padding:' }),
   fieldCase<TableBlock>({ name: 'table textAlign', make: table, set: (b, v) => { b.textAlign = v as TableBlock['textAlign']; }, fragment: 'align=""' }),
-  fieldCase<TableBlock>({ name: 'table cell content', make: table, set: (b, v) => { b.rows[0].cells[0].content = v; }, fragment: 'mso-line-height-alt:22.5px"></td>' }),
+  fieldCase<TableBlock>({ name: 'table cell content', make: legacyTable, set: (b, v) => { b.rows[0].cells[0].content = v; }, fragment: 'mso-line-height-alt:22.5px"></td>' }),
+  fieldCase<TableBlock>({ name: 'table html cell content', make: table, set: (b, v) => { b.rows[0].cells[0].content = v; }, fragment: 'mso-line-height-alt:22.5px">&nbsp;</td>' }),
 ];
 
 describe('a null or undefined string field renders as ""', () => {
