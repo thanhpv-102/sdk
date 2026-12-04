@@ -40,3 +40,17 @@ export function fillEmptyParagraphs(html: string): string {
   }
   return html.replace(EMPTY_PARAGRAPH, "<p$1>&nbsp;</p>");
 }
+
+/**
+ * Plain text as paragraph rich text, for converting a legacy plain-text
+ * table cell. `&`, `<` and `>` are escaped and a newline becomes `<br>`.
+ * Merge-tag tokens such as `{{x}}` are text, so they pass through
+ * unchanged, and the editor's merge-tag normalizer turns them into chips.
+ */
+export function plainTextToRichText(text: string): string {
+  const escaped = text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+  return `<p>${escaped.replace(/\r?\n/g, "<br>")}</p>`;
+}

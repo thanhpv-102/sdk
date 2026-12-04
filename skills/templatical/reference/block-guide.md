@@ -168,7 +168,7 @@ underline: bool, color?: hex }`.
 
 <!-- BEGIN GENERATED FIELDS: table -->
 **Required** — `rows` (TableRowData[]), `hasHeaderRow` (bool), `borderColor` (string), `borderWidth` (int), `cellPadding` (int), `fontSize` (int), `textAlign` ("left" | "center" | "right").
-**Optional** — `l10n` (object), `headerBackgroundColor` (string), `fontFamily` (string), `color` (string).
+**Optional** — `l10n` (object), `headerBackgroundColor` (string), `fontFamily` (string), `color` (string), `cellFormat` ("html").
 <!-- END GENERATED FIELDS: table -->
 
 - `rows` — each is `{ id, cells: [{ id, content }] }`. Cell `content` is

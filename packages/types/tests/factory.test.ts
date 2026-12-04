@@ -224,6 +224,18 @@ describe("block factory functions", () => {
     expect(block.rows[0].cells).toHaveLength(3);
   });
 
+  it("marks the cells of a new table as rich text", () => {
+    expect(createTableBlock().cellFormat).toBe("html");
+  });
+
+  it("leaves the cell format unset for rows the caller passes in", () => {
+    const rows = [{ id: "r1", cells: [{ id: "c1", content: "Plain" }] }];
+    expect(createTableBlock({ rows }).cellFormat).toBeUndefined();
+    expect(createTableBlock({ rows, cellFormat: "html" }).cellFormat).toBe(
+      "html",
+    );
+  });
+
   it("creates a countdown block with defaults", () => {
     const block = createCountdownBlock();
     expect(block.type).toBe("countdown");

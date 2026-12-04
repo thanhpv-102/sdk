@@ -154,6 +154,7 @@ export function isStructuralLocalePath(
 ): boolean {
   if (block.type === "custom") return false;
   if (block.type === "section") return path === "columns";
+  if (block.type === "table" && path === "cellFormat") return true;
   const list =
     block.type === "menu"
       ? "items"
@@ -178,16 +179,36 @@ export function isStructuralLocalePath(
     return true;
   const depth = elementPath.split(".").length;
   if (segments[depth] === "id") return true;
+  if (
+    block.type === "table" &&
+    depth === 4 &&
+    (segments[4] === "colspan" || segments[4] === "rowspan")
+  )
+    return true;
   if (segments.length !== depth) return false;
   const before = readPath(block, elementPath);
   if (!isRecord(before) || !isRecord(value) || before.id !== value.id)
     return true;
+  const spansDiffer = (
+    a: Record<string, unknown>,
+    b: Record<string, unknown>,
+  ) =>
+    (["colspan", "rowspan"] as const).some(
+      (key) => (a[key] ?? 1) !== (b[key] ?? 1),
+    );
+  if (block.type === "table" && depth === 4) return spansDiffer(before, value);
   if (block.type === "table" && depth === 2) {
     const ids = (cells: unknown) =>
       Array.isArray(cells)
         ? cells.map((cell) => (isRecord(cell) ? cell.id : undefined))
         : null;
-    return !deepEqual(ids(before.cells), ids(value.cells));
+    if (!deepEqual(ids(before.cells), ids(value.cells))) return true;
+    const beforeCells = Array.isArray(before.cells) ? before.cells : [];
+    const valueCells = Array.isArray(value.cells) ? value.cells : [];
+    return beforeCells.some((cell, i) => {
+      const next = valueCells[i];
+      return isRecord(cell) && isRecord(next) && spansDiffer(cell, next);
+    });
   }
   return false;
 }

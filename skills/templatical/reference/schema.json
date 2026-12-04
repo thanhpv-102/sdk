@@ -1422,6 +1422,11 @@
             "center",
             "right"
           ]
+        },
+        "cellFormat": {
+          "type": "string",
+          "const": "html",
+          "description": "`\"html\"`: every cell holds rich-text HTML. Unset: cells hold plain text, which the renderer escapes."
         }
       },
       "required": [
@@ -1464,7 +1469,18 @@
           "type": "string"
         },
         "content": {
-          "type": "string"
+          "type": "string",
+          "description": "Plain text when the block's `cellFormat` is unset, and paragraph-style rich-text HTML when it is `\"html\"`."
+        },
+        "colspan": {
+          "type": "integer",
+          "description": "Columns the cell spans. Unset means 1.",
+          "minimum": 1
+        },
+        "rowspan": {
+          "type": "integer",
+          "description": "Rows the cell spans. Unset means 1.",
+          "minimum": 1
         }
       },
       "required": [

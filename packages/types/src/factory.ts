@@ -258,6 +258,9 @@ export function createTableBlock(
     type: "table",
     rows: createDefaultTableRows(3, 3),
     ...TABLE_BLOCK_DEFAULTS,
+    // Empty cells read the same either way. Rows from the caller keep the
+    // caller's format, so plain text passed in is never read as HTML.
+    ...(partial.rows === undefined ? { cellFormat: "html" as const } : {}),
     styles: createDefaultStyles(),
   } as TableBlock;
   return applyDefaults(base, partial);

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { fillEmptyParagraphs, isBlankRichText } from "../src";
+import {
+  fillEmptyParagraphs,
+  isBlankRichText,
+  plainTextToRichText,
+} from "../src";
 import { expectLinear } from "./helpers/expectLinear";
 
 describe("isBlankRichText", () => {
@@ -79,5 +83,27 @@ describe("fillEmptyParagraphs", () => {
   it("is idempotent", () => {
     const once = fillEmptyParagraphs("<p>A</p><p></p><p>B</p>");
     expect(fillEmptyParagraphs(once)).toBe(once);
+  });
+});
+
+describe("plainTextToRichText", () => {
+  it("escapes markup characters and wraps the text in a paragraph", () => {
+    expect(plainTextToRichText("Tom & Jerry")).toBe("<p>Tom &amp; Jerry</p>");
+    expect(plainTextToRichText("a > b")).toBe("<p>a &gt; b</p>");
+  });
+
+  it("turns newlines into hard breaks", () => {
+    expect(plainTextToRichText("a < b\nc")).toBe("<p>a &lt; b<br>c</p>");
+    expect(plainTextToRichText("a\r\nb")).toBe("<p>a<br>b</p>");
+  });
+
+  it("passes merge-tag tokens through as text", () => {
+    expect(plainTextToRichText("{{ first_name }}")).toBe(
+      "<p>{{ first_name }}</p>",
+    );
+  });
+
+  it("gives empty text an empty paragraph", () => {
+    expect(plainTextToRichText("")).toBe("<p></p>");
   });
 });

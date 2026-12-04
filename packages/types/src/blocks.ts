@@ -644,7 +644,23 @@ export interface MenuBlock extends BaseBlock {
 
 export interface TableCellData {
   id: string;
+  /**
+   * Plain text when the block's `cellFormat` is unset, and paragraph-style
+   * rich-text HTML when it is `"html"`.
+   */
   content: string;
+  /**
+   * Columns the cell spans. Unset means 1.
+   * @asType integer
+   * @minimum 1
+   */
+  colspan?: number;
+  /**
+   * Rows the cell spans. Unset means 1.
+   * @asType integer
+   * @minimum 1
+   */
+  rowspan?: number;
 }
 
 export interface TableRowData {
@@ -665,6 +681,11 @@ export interface TableBlock extends BaseBlock {
   /** Text color. Unset = inherit the document-level `textColor`. */
   color?: string;
   textAlign: "left" | "center" | "right";
+  /**
+   * `"html"`: every cell holds rich-text HTML. Unset: cells hold plain text,
+   * which the renderer escapes.
+   */
+  cellFormat?: "html";
 }
 
 /**

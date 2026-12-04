@@ -9,6 +9,7 @@ import {
   createTableBlock,
   createWrapperBlock,
   isLocaleTag,
+  isStructuralLocalePath,
   isTranslatablePath,
   localeCoverage,
   localizeBlock,
@@ -501,6 +502,107 @@ describe("path safety and clearing", () => {
       alt: { value: "Held", sourceHash: sourceHash("Hero") },
     };
     expect(localeCoverage(content, "de").stale).toContain("img/alt");
+  });
+});
+
+describe("isStructuralLocalePath for table spans and format", () => {
+  const table = () =>
+    createTableBlock({
+      cellFormat: "html",
+      rows: [
+        {
+          id: "r1",
+          cells: [
+            { id: "c1", content: "<p>One</p>" },
+            { id: "c2", content: "<p>Two</p>", colspan: 2 },
+          ],
+        },
+      ],
+    });
+
+  it("treats cellFormat as structural", () => {
+    expect(isStructuralLocalePath(table(), "cellFormat")).toBe(true);
+  });
+
+  it.each(["colspan", "rowspan"])("treats a cell's %s as structural", (key) => {
+    expect(isStructuralLocalePath(table(), `rows.r1.cells.c1.${key}`, 2)).toBe(
+      true,
+    );
+  });
+
+  it("treats a whole-cell replacement that changes a span as structural", () => {
+    expect(
+      isStructuralLocalePath(table(), "rows.r1.cells.c1", {
+        id: "c1",
+        content: "<p>Eins</p>",
+        colspan: 2,
+      }),
+    ).toBe(true);
+    expect(
+      isStructuralLocalePath(table(), "rows.r1.cells.c1", {
+        id: "c1",
+        content: "<p>Eins</p>",
+        rowspan: 3,
+      }),
+    ).toBe(true);
+    expect(
+      isStructuralLocalePath(table(), "rows.r1.cells.c2", {
+        id: "c2",
+        content: "<p>Zwei</p>",
+      }),
+    ).toBe(true);
+  });
+
+  it("keeps a whole-cell replacement with the same spans non-structural", () => {
+    expect(
+      isStructuralLocalePath(table(), "rows.r1.cells.c1", {
+        id: "c1",
+        content: "<p>Eins</p>",
+        colspan: 1,
+      }),
+    ).toBe(false);
+    expect(
+      isStructuralLocalePath(table(), "rows.r1.cells.c2", {
+        id: "c2",
+        content: "<p>Zwei</p>",
+        colspan: 2,
+        rowspan: 1,
+      }),
+    ).toBe(false);
+  });
+
+  it("keeps cell content non-structural", () => {
+    expect(
+      isStructuralLocalePath(
+        table(),
+        "rows.r1.cells.c1.content",
+        "<p>Eins</p>",
+      ),
+    ).toBe(false);
+  });
+
+  it("treats a whole-row replacement that changes a span as structural", () => {
+    expect(
+      isStructuralLocalePath(table(), "rows.r1", {
+        id: "r1",
+        cells: [
+          { id: "c1", content: "<p>Eins</p>", colspan: 2 },
+          { id: "c2", content: "<p>Zwei</p>", colspan: 2 },
+        ],
+      }),
+    ).toBe(true);
+  });
+
+  it("keeps a whole-row replacement with the same spans non-structural", () => {
+    expect(
+      isStructuralLocalePath(table(), "rows.r1", {
+        id: "r1",
+        cells: [
+          { id: "c1", content: "<p>Eins</p>", colspan: 1 },
+          { id: "c2", content: "<p>Zwei</p>", colspan: 2 },
+        ],
+      }),
+    ).toBe(false);
   });
 });
 

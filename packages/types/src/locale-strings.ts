@@ -1,4 +1,4 @@
-import type { Block } from "./blocks";
+import type { Block, TableBlock } from "./blocks";
 import type { CustomBlockDefinition } from "./custom-blocks";
 import { decodeHtmlEntities, findOpenTagEnd } from "./html-scan";
 import {
@@ -445,7 +445,10 @@ function eligibleFields(
         path,
         source,
         format:
-          type && TRANSLATABLE_HTML_FIELDS[type]?.includes(path)
+          (type && TRANSLATABLE_HTML_FIELDS[type]?.includes(path)) ||
+          (type === "table" &&
+            (target as TableBlock).cellFormat === "html" &&
+            path.startsWith("rows."))
             ? "html"
             : "text",
         text: layer?.text?.[path],

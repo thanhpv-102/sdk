@@ -514,6 +514,26 @@ describe("localeStrings", () => {
     ]);
   });
 
+  it("extracts rich table cells as html and legacy table cells as text", () => {
+    const content = fixture();
+    content.blocks = [
+      createTableBlock({
+        id: "rich",
+        cellFormat: "html",
+        rows: [{ id: "r", cells: [{ id: "c", content: "<p>Price</p>" }] }],
+      }),
+      createTableBlock({
+        id: "legacy",
+        rows: [{ id: "r", cells: [{ id: "c", content: "Price" }] }],
+      }),
+    ];
+    content.settings.preheaderText = "";
+    expect(extract(content).strings.map((s) => [s.id, s.format])).toEqual([
+      ["rich/rows.r.cells.c.content", "html"],
+      ["legacy/rows.r.cells.c.content", "text"],
+    ]);
+  });
+
   it("treats title content as html and custom text and textarea as text", () => {
     const definitions: CustomBlockDefinition[] = [
       {

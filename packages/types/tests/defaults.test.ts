@@ -262,7 +262,9 @@ describe("per-block constants match factory output", () => {
 
   it("TABLE_BLOCK_DEFAULTS matches createTableBlock", () => {
     const block = createTableBlock();
-    const { id, type, styles, rows, ...rest } = block;
+    // cellFormat belongs to the rows the factory creates, so it is not a
+    // block default.
+    const { id, type, styles, rows, cellFormat, ...rest } = block;
     expect(rest).toEqual(TABLE_BLOCK_DEFAULTS);
   });
 

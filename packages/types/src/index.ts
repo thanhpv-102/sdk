@@ -64,6 +64,9 @@ export {
   toBorderRadiusCss,
   uniformBorder,
 } from "./blocks";
+export type { TableGrid, TableGridCell } from "./table-grid";
+export { buildTableGrid, expandTableSelection } from "./table-grid";
+export { convertLegacyTableCells } from "./table-legacy";
 export { parsePercentWidth, roundHundredths } from "./percent-width";
 export type { CountdownProvider } from "./countdown";
 export {
@@ -417,7 +420,11 @@ export {
   findOpenTagEnd,
   getTagAttrValue,
 } from "./html-scan";
-export { fillEmptyParagraphs, isBlankRichText } from "./rich-text";
+export {
+  fillEmptyParagraphs,
+  isBlankRichText,
+  plainTextToRichText,
+} from "./rich-text";
 export type { FontFamily } from "./fonts";
 export {
   BUILT_IN_FONT_STACKS,
