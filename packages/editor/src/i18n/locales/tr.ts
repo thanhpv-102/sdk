@@ -515,9 +515,6 @@ const tr: typeof en = {
 
   // Toolbar - Table
   table: {
-    dimensions: "Boyutlar",
-    rows: "Satırlar",
-    columns: "Sütunlar",
     hasHeaderRow: "Başlık satırı",
     headerBackgroundColor: "Başlık arka planı",
     noHeaderBg: "Arka plan yok",
@@ -530,6 +527,19 @@ const tr: typeof en = {
     textAlign: "Hizalama",
     cellPlaceholder: "Metin girin...",
     empty: "Tablo ekle",
+    addDefaultCells: "3 × 3 hücre ekle",
+    editorBar: "Tablo araçları",
+    insertRowAbove: "Üste satır ekle",
+    insertRowBelow: "Alta satır ekle",
+    insertColumnLeft: "Sola sütun ekle",
+    insertColumnRight: "Sağa sütun ekle",
+    mergeCells: "Hücreleri birleştir",
+    splitCell: "Hücreyi böl",
+    deleteRow: "Satırı sil",
+    deleteColumn: "Sütunu sil",
+    structureLockedInTranslation: "Tablo yapısını varsayılan dilde düzenleyin.",
+    legacyConvertInDefaultLanguage:
+      "Zengin metni etkinleştirmek için bu tabloyu bir kez varsayılan dilde düzenleyin.",
   },
 
   // Toolbar - Paragraph

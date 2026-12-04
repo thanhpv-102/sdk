@@ -503,9 +503,6 @@ const ptBR: typeof en = {
 
   // Toolbar - Table
   table: {
-    dimensions: "Dimensões",
-    rows: "Linhas",
-    columns: "Colunas",
     hasHeaderRow: "Linha de cabeçalho",
     headerBackgroundColor: "Plano de Fundo do Cabeçalho",
     noHeaderBg: "Sem plano de fundo",
@@ -518,6 +515,20 @@ const ptBR: typeof en = {
     textAlign: "Alinhamento",
     cellPlaceholder: "Digite o texto...",
     empty: "Adicionar uma tabela",
+    addDefaultCells: "Inserir 3 × 3 células",
+    editorBar: "Ferramentas de tabela",
+    insertRowAbove: "Inserir linha acima",
+    insertRowBelow: "Inserir linha abaixo",
+    insertColumnLeft: "Inserir coluna à esquerda",
+    insertColumnRight: "Inserir coluna à direita",
+    mergeCells: "Mesclar células",
+    splitCell: "Dividir célula",
+    deleteRow: "Excluir linha",
+    deleteColumn: "Excluir coluna",
+    structureLockedInTranslation:
+      "Edite a estrutura da tabela no idioma padrão.",
+    legacyConvertInDefaultLanguage:
+      "Edite esta tabela uma vez no idioma padrão para ativar o texto formatado.",
   },
 
   // Toolbar - Paragraph

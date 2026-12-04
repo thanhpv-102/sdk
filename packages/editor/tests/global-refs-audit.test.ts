@@ -127,6 +127,7 @@ describe("editor global DOM-reference audit", () => {
       "components/TplModal.vue",
       "components/blocks/ParagraphToolbar.vue",
       "components/blocks/RichTextLinkDialog.vue",
+      "components/blocks/TableEditorBar.vue",
       "components/blocks/TitleEditor.vue",
       "components/localization/LocaleStatusChip.vue",
     ]);

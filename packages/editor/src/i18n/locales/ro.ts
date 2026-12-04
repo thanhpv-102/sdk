@@ -537,9 +537,6 @@ const ro: typeof en = {
 
   // Toolbar - Table
   table: {
-    dimensions: "Dimensiuni",
-    rows: "Rânduri",
-    columns: "Coloane",
     hasHeaderRow: "Rând antet",
     headerBackgroundColor: "Fundal antet",
     noHeaderBg: "Fără fundal",
@@ -552,6 +549,20 @@ const ro: typeof en = {
     textAlign: "Aliniere",
     cellPlaceholder: "Introduceți textul...",
     empty: "Adăugați un tabel",
+    addDefaultCells: "Inserați 3 × 3 celule",
+    editorBar: "Instrumente pentru tabel",
+    insertRowAbove: "Inserați un rând deasupra",
+    insertRowBelow: "Inserați un rând dedesubt",
+    insertColumnLeft: "Inserați o coloană la stânga",
+    insertColumnRight: "Inserați o coloană la dreapta",
+    mergeCells: "Îmbinați celulele",
+    splitCell: "Divizați celula",
+    deleteRow: "Ștergeți rândul",
+    deleteColumn: "Ștergeți coloana",
+    structureLockedInTranslation:
+      "Editați structura tabelului în limba implicită.",
+    legacyConvertInDefaultLanguage:
+      "Editați acest tabel o dată în limba implicită pentru a activa textul formatat.",
   },
 
   // Toolbar - Paragraph

@@ -103,7 +103,11 @@ function canvasFontFamilies(component: Component, block: Block): string[][] {
         customFonts: CUSTOM_FONTS,
         defaultFallback: DEFAULT_FALLBACK,
       }),
-      [EDITOR_KEY]: { selectBlock: vi.fn(), updateBlock: vi.fn() },
+      [EDITOR_KEY]: {
+        state: { selectedBlockId: null },
+        selectBlock: vi.fn(),
+        updateBlock: vi.fn(),
+      },
     },
   });
   return wrapper

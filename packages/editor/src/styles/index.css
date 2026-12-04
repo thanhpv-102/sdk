@@ -923,6 +923,18 @@
     stroke-width: 2.75;
 }
 
+/* A button disabled through its own `disabled` prop (TableEditorBar's merge,
+   split and delete). The attribute selector leaves buttons disabled only by an
+   ancestor fieldset (ParagraphToolbar in a read-only locale) unchanged. */
+.tpl-text-toolbar-btn[disabled] {
+    cursor: not-allowed;
+    opacity: 0.4;
+}
+
+.tpl-text-toolbar-btn[disabled]:hover {
+    background-color: transparent;
+}
+
 /* Tiptap Editor Styles - Targets generated HTML we can't add classes to */
 .tpl-text-content,
 .tpl-text-editable .tiptap {

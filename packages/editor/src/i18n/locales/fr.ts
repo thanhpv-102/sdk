@@ -461,9 +461,6 @@ const fr: typeof en = {
     addLinks: "Ajoutez des liens de menu",
   },
   table: {
-    dimensions: "Dimensions",
-    rows: "Lignes",
-    columns: "Colonnes",
     hasHeaderRow: "Ligne d'en-tête",
     headerBackgroundColor: "Fond de l'en-tête",
     noHeaderBg: "Sans fond",
@@ -476,6 +473,20 @@ const fr: typeof en = {
     textAlign: "Alignement",
     cellPlaceholder: "Saisissez du texte...",
     empty: "Ajoutez un tableau",
+    addDefaultCells: "Insérer 3 × 3 cellules",
+    editorBar: "Outils de tableau",
+    insertRowAbove: "Insérer une ligne au-dessus",
+    insertRowBelow: "Insérer une ligne en dessous",
+    insertColumnLeft: "Insérer une colonne à gauche",
+    insertColumnRight: "Insérer une colonne à droite",
+    mergeCells: "Fusionner les cellules",
+    splitCell: "Scinder la cellule",
+    deleteRow: "Supprimer la ligne",
+    deleteColumn: "Supprimer la colonne",
+    structureLockedInTranslation:
+      "Modifiez la structure du tableau dans la langue par défaut.",
+    legacyConvertInDefaultLanguage:
+      "Modifiez ce tableau une fois dans la langue par défaut pour activer le texte enrichi.",
   },
   spacer: {
     height: "Hauteur",

@@ -443,9 +443,6 @@ const translations: typeof en = {
     addLinks: "メニューのリンクを追加",
   },
   table: {
-    dimensions: "行と列",
-    rows: "行",
-    columns: "列",
     hasHeaderRow: "見出し行",
     headerBackgroundColor: "見出しの背景色",
     noHeaderBg: "背景なし",
@@ -458,6 +455,20 @@ const translations: typeof en = {
     textAlign: "配置",
     cellPlaceholder: "テキストを入力...",
     empty: "表を追加",
+    addDefaultCells: "3 × 3 のセルを挿入",
+    editorBar: "表ツール",
+    insertRowAbove: "上に行を挿入",
+    insertRowBelow: "下に行を挿入",
+    insertColumnLeft: "左に列を挿入",
+    insertColumnRight: "右に列を挿入",
+    mergeCells: "セルを結合",
+    splitCell: "セルを分割",
+    deleteRow: "行を削除",
+    deleteColumn: "列を削除",
+    structureLockedInTranslation:
+      "表の構造はデフォルト言語で編集してください。",
+    legacyConvertInDefaultLanguage:
+      "リッチテキストを有効にするには、この表をデフォルト言語で一度編集してください。",
   },
   paragraph: {
     paragraphSpacing: "段落の間隔",

@@ -463,9 +463,6 @@ const nl: typeof en = {
     addLinks: "Voeg menulinks toe",
   },
   table: {
-    dimensions: "Afmetingen",
-    rows: "Rijen",
-    columns: "Kolommen",
     hasHeaderRow: "Koprij",
     headerBackgroundColor: "Achtergrond van de koprij",
     noHeaderBg: "Geen achtergrond",
@@ -478,6 +475,20 @@ const nl: typeof en = {
     textAlign: "Uitlijning",
     cellPlaceholder: "Voer tekst in...",
     empty: "Voeg een tabel toe",
+    addDefaultCells: "3 × 3 cellen invoegen",
+    editorBar: "Tabelhulpmiddelen",
+    insertRowAbove: "Rij boven invoegen",
+    insertRowBelow: "Rij onder invoegen",
+    insertColumnLeft: "Kolom links invoegen",
+    insertColumnRight: "Kolom rechts invoegen",
+    mergeCells: "Cellen samenvoegen",
+    splitCell: "Cel splitsen",
+    deleteRow: "Rij verwijderen",
+    deleteColumn: "Kolom verwijderen",
+    structureLockedInTranslation:
+      "Bewerk de tabelstructuur in de standaardtaal.",
+    legacyConvertInDefaultLanguage:
+      "Bewerk deze tabel één keer in de standaardtaal om opgemaakte tekst in te schakelen.",
   },
   spacer: {
     height: "Hoogte",

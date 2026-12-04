@@ -504,9 +504,6 @@ const da: typeof en = {
 
   // Toolbar - Table
   table: {
-    dimensions: "Størrelse",
-    rows: "Rækker",
-    columns: "Kolonner",
     hasHeaderRow: "Overskriftsrække",
     headerBackgroundColor: "Baggrund i overskrift",
     noHeaderBg: "Ingen baggrund",
@@ -519,6 +516,20 @@ const da: typeof en = {
     textAlign: "Justering",
     cellPlaceholder: "Skriv tekst...",
     empty: "Tilføj en tabel",
+    addDefaultCells: "Indsæt 3 × 3 celler",
+    editorBar: "Tabelværktøjer",
+    insertRowAbove: "Indsæt række over",
+    insertRowBelow: "Indsæt række under",
+    insertColumnLeft: "Indsæt kolonne til venstre",
+    insertColumnRight: "Indsæt kolonne til højre",
+    mergeCells: "Flet celler",
+    splitCell: "Opdel celle",
+    deleteRow: "Slet række",
+    deleteColumn: "Slet kolonne",
+    structureLockedInTranslation:
+      "Rediger tabellens struktur på standardsproget.",
+    legacyConvertInDefaultLanguage:
+      "Rediger denne tabel én gang på standardsproget for at aktivere formateret tekst.",
   },
 
   // Toolbar - Paragraph

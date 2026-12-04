@@ -505,9 +505,6 @@ const ca: typeof en = {
 
   // Toolbar - Table
   table: {
-    dimensions: "Dimensions",
-    rows: "Files",
-    columns: "Columnes",
     hasHeaderRow: "Fila de capçalera",
     headerBackgroundColor: "Fons de la capçalera",
     noHeaderBg: "Sense fons",
@@ -520,6 +517,20 @@ const ca: typeof en = {
     textAlign: "Alineació",
     cellPlaceholder: "Introdueix el text...",
     empty: "Afegeix una taula",
+    addDefaultCells: "Insereix 3 × 3 cel·les",
+    editorBar: "Eines de taula",
+    insertRowAbove: "Insereix una fila a sobre",
+    insertRowBelow: "Insereix una fila a sota",
+    insertColumnLeft: "Insereix una columna a l'esquerra",
+    insertColumnRight: "Insereix una columna a la dreta",
+    mergeCells: "Combina les cel·les",
+    splitCell: "Divideix la cel·la",
+    deleteRow: "Elimina la fila",
+    deleteColumn: "Elimina la columna",
+    structureLockedInTranslation:
+      "Edita l'estructura de la taula a la llengua per defecte.",
+    legacyConvertInDefaultLanguage:
+      "Edita aquesta taula una vegada a la llengua per defecte per activar el text enriquit.",
   },
 
   // Toolbar - Paragraph

@@ -361,6 +361,16 @@ export function blockByType(type: string) {
   return `[data-block-type="${type}"]`;
 }
 
+/** A table cell on the canvas by its grid slot (top-left slot for a span). */
+export function tableCell(row: number, col: number) {
+  return `[data-testid="table-cell-${row}-${col}"]`;
+}
+
+/** A TableEditorBar action button, e.g. `merge`, `split`, `insert-row-above`. */
+export function tableBar(action: string) {
+  return `[data-testid="table-bar-${action}"]`;
+}
+
 /** Dynamic selector for sidebar palette entry by block type */
 export function paletteByType(type: string) {
   return `[data-palette-type="${type}"]`;

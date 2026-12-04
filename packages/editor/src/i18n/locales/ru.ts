@@ -499,9 +499,6 @@ const ru: typeof en = {
     addLinks: "Добавить ссылки в меню",
   },
   table: {
-    dimensions: "Размеры",
-    rows: "Строки",
-    columns: "Колонки",
     hasHeaderRow: "Строка заголовков",
     headerBackgroundColor: "Фон заголовка",
     noHeaderBg: "Без фона",
@@ -514,6 +511,20 @@ const ru: typeof en = {
     textAlign: "Выравнивание",
     cellPlaceholder: "Введите текст…",
     empty: "Добавить таблицу",
+    addDefaultCells: "Вставить 3 × 3 ячейки",
+    editorBar: "Инструменты таблицы",
+    insertRowAbove: "Вставить строку выше",
+    insertRowBelow: "Вставить строку ниже",
+    insertColumnLeft: "Вставить колонку слева",
+    insertColumnRight: "Вставить колонку справа",
+    mergeCells: "Объединить ячейки",
+    splitCell: "Разделить ячейку",
+    deleteRow: "Удалить строку",
+    deleteColumn: "Удалить колонку",
+    structureLockedInTranslation:
+      "Изменяйте структуру таблицы на основном языке.",
+    legacyConvertInDefaultLanguage:
+      "Отредактируйте эту таблицу один раз на основном языке, чтобы включить форматированный текст.",
   },
   paragraph: {
     paragraphSpacing: "Интервал между абзацами",

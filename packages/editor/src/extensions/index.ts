@@ -1,3 +1,4 @@
+export { ExitOnEscape } from "./ExitOnEscape";
 export { FontSize } from "./FontSize";
 export { LetterSpacing } from "./LetterSpacing";
 export { LineBoundaryKeys } from "./LineBoundaryKeys";

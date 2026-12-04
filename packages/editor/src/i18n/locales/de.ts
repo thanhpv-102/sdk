@@ -502,9 +502,6 @@ const de: typeof en = {
 
   // Toolbar - Table
   table: {
-    dimensions: "Abmessungen",
-    rows: "Zeilen",
-    columns: "Spalten",
     hasHeaderRow: "Kopfzeile",
     headerBackgroundColor: "Kopfzeilen-Hintergrund",
     noHeaderBg: "Kein Hintergrund",
@@ -517,6 +514,20 @@ const de: typeof en = {
     textAlign: "Ausrichtung",
     cellPlaceholder: "Text eingeben...",
     empty: "Tabelle hinzufügen",
+    addDefaultCells: "3 × 3 Zellen einfügen",
+    editorBar: "Tabellenwerkzeuge",
+    insertRowAbove: "Zeile oberhalb einfügen",
+    insertRowBelow: "Zeile unterhalb einfügen",
+    insertColumnLeft: "Spalte links einfügen",
+    insertColumnRight: "Spalte rechts einfügen",
+    mergeCells: "Zellen verbinden",
+    splitCell: "Zelle teilen",
+    deleteRow: "Zeile löschen",
+    deleteColumn: "Spalte löschen",
+    structureLockedInTranslation:
+      "Bearbeiten Sie die Tabellenstruktur in der Standardsprache.",
+    legacyConvertInDefaultLanguage:
+      "Bearbeiten Sie diese Tabelle einmal in der Standardsprache, um formatierten Text zu aktivieren.",
   },
 
   // Toolbar - Paragraph

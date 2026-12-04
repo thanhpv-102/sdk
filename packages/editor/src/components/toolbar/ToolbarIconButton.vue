@@ -7,6 +7,7 @@ defineProps<{
   active?: boolean;
   strokeWidth?: number;
   size?: number;
+  disabled?: boolean;
 }>();
 </script>
 
@@ -18,6 +19,7 @@ defineProps<{
     :aria-label="label"
     :title="label"
     :aria-pressed="active ? 'true' : 'false'"
+    :disabled="disabled"
   >
     <component :is="icon" :size="size ?? 16" :stroke-width="strokeWidth ?? 2" />
   </button>

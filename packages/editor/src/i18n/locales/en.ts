@@ -508,9 +508,6 @@ export default {
 
   // Toolbar - Table
   table: {
-    dimensions: "Dimensions",
-    rows: "Rows",
-    columns: "Columns",
     hasHeaderRow: "Header row",
     headerBackgroundColor: "Header Background",
     noHeaderBg: "No background",
@@ -523,6 +520,20 @@ export default {
     textAlign: "Alignment",
     cellPlaceholder: "Enter text...",
     empty: "Add a table",
+    addDefaultCells: "Insert 3 × 3 cells",
+    editorBar: "Table tools",
+    insertRowAbove: "Insert row above",
+    insertRowBelow: "Insert row below",
+    insertColumnLeft: "Insert column left",
+    insertColumnRight: "Insert column right",
+    mergeCells: "Merge cells",
+    splitCell: "Split cell",
+    deleteRow: "Delete row",
+    deleteColumn: "Delete column",
+    structureLockedInTranslation:
+      "Edit the table structure in the default language.",
+    legacyConvertInDefaultLanguage:
+      "Edit this table once in the default language to enable rich text.",
   },
 
   // Toolbar - Paragraph
